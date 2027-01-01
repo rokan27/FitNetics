@@ -6,8 +6,8 @@
 
   const TOKEN_KEY = "aurafit_session_token";
   const PREFS_CACHE_KEY = "fitnetics_preferences_v5";
-  const CLIENT_APP_VERSION = "5.1.0";
-  const CLIENT_APP_BUILD = 20;
+  const CLIENT_APP_VERSION = "5.2.0";
+  const CLIENT_APP_BUILD = 21;
 
   const UNIT_GRAMS = {
     g: 1,

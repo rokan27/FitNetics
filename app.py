@@ -120,8 +120,8 @@ _AUTH_RATE_BUCKETS: dict[str, deque[float]] = defaultdict(deque)
 AUTH_RATE_WINDOW_SEC = 300
 AUTH_RATE_MAX_ATTEMPTS = 20
 SESSION_TTL_DAYS = 30
-APP_VERSION = "5.1.0"
-APP_BUILD = 20
+APP_VERSION = "5.2.0"
+APP_BUILD = 21
 GITHUB_RELEASE_API = "https://api.github.com/repos/rokan27/aurafit/releases/latest"
 
 ROLE_HIERARCHY = {
