@@ -67,10 +67,10 @@
         <strong>Reset Password</strong>
         <div class="search-bar-row" style="grid-template-columns:1fr auto;">
           <input id="reset-email-input" type="email" placeholder="Registered email address" />
-          <button type="button" id="request-reset-btn" class="btn btn-outline btn-xs">Get Token</button>
+          <button type="button" id="request-reset-btn" class="btn btn-outline btn-xs">Send Reset Email</button>
         </div>
         <p id="reset-token-hint" class="muted hidden" style="word-break:break-all;"></p>
-        <input id="reset-token-input" type="text" placeholder="Paste reset token" />
+        <input id="reset-token-input" type="text" placeholder="Enter reset code from email" />
         <input id="reset-newpw-input" type="password" minlength="6" placeholder="New password (min 6 chars)" />
         <button type="button" id="confirm-reset-btn" class="btn btn-primary btn-xs">Set New Password</button>
       </div>
@@ -1526,7 +1526,7 @@
                 <div id="sec-verify-box" class="insight-box hidden stack-sm">
                   <p class="muted" id="sec-verify-hint"></p>
                   <div class="search-bar-row" style="grid-template-columns:1fr auto;">
-                    <input id="sec-verify-tok-input" type="text" placeholder="Paste verification token" />
+                    <input id="sec-verify-tok-input" type="text" placeholder="Enter verification code from email" />
                     <button type="button" id="sec-verify-confirm-btn" class="btn btn-primary btn-xs">Confirm</button>
                   </div>
                 </div>

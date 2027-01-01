@@ -262,8 +262,9 @@
     });
     $("#ud-reset-pw")?.addEventListener("click", async () => {
       const r = await api(`/api/admin/users/${uid}/reset-password`, { method: "POST" });
-      $("#ud-reset-out").innerHTML = `One-time reset token (expires in 30m): <code>${esc(r.reset_token)}</code>`;
-      toast("Reset token generated & sessions revoked");
+      const outEl = $("#ud-reset-out");
+      if (outEl) outEl.textContent = r.message || "Reset instructions sent to user email; existing sessions revoked.";
+      toast("Reset email sent & sessions revoked");
       loadAuditLogs();
     });
     $("#ud-save-role")?.addEventListener("click", async () => {

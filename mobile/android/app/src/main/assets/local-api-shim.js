@@ -59,7 +59,10 @@
   function todayIso(offsetDays = 0) {
     const d = new Date();
     d.setDate(d.getDate() + offsetDays);
-    return d.toISOString().slice(0, 10);
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, "0");
+    const day = String(d.getDate()).padStart(2, "0");
+    return `${y}-${m}-${day}`;
   }
 
   function calcTargets(age, gender, height, weight, activity, goal) {
@@ -298,7 +301,7 @@
       if ((body.password || "").length < 6) return jsonRes({ error: "Password must be at least 6 characters" }, 400);
       if (st.users.some((u) => u.email === email)) return jsonRes({ error: "An account with this email already exists" }, 409);
       const id = ++st.nextId;
-      const isAdmin = st.users.filter((u) => !u.is_guest && u.is_admin).length === 0;
+      const isAdmin = false;
       const userObj = { id, email, name: (body.name || "Athlete").trim().slice(0, 60), password: body.password, is_admin: isAdmin, is_guest: false, created_at: new Date().toISOString() };
       st.users.push(userObj);
       const t = calcTargets(22, "male", 172, 70, "moderate", "maintain");
@@ -380,7 +383,6 @@
       auth.user.name = (body.name || auth.user.name).trim().slice(0, 60);
       auth.user.password = body.password;
       auth.user.is_guest = false;
-      if (st.users.filter((u) => !u.is_guest && u.is_admin).length === 0) auth.user.is_admin = true;
       saveStore(st);
       return jsonRes({ user: { id: uid, email: auth.user.email, name: auth.user.name, is_admin: Boolean(auth.user.is_admin), is_guest: false } });
     }
@@ -513,6 +515,18 @@
       return jsonRes({ error: "Barcode not found offline" }, 404);
     }
 
+    if (path === "/api/food-logs/copy-yesterday" && method === "POST") {
+      const targetDate = body.log_date || body.date || todayIso(0);
+      const [y, mo, day] = targetDate.split("-").map(Number);
+      const prevDt = new Date(y, (mo || 1) - 1, (day || 1) - 1);
+      const prevDate = `${prevDt.getFullYear()}-${String(prevDt.getMonth() + 1).padStart(2, "0")}-${String(prevDt.getDate()).padStart(2, "0")}`;
+      const prevRows = st.food_logs.filter((f) => f.user_id === uid && f.log_date === prevDate);
+      prevRows.forEach((r) => {
+        st.food_logs.unshift({ ...r, id: ++st.nextId, log_date: targetDate, source: "copied" });
+      });
+      saveStore(st);
+      return jsonRes({ copied: prevRows.length });
+    }
     if (path === "/api/food-logs" && method === "POST") {
       const entry = { ...body, id: ++st.nextId, user_id: uid, log_date: body.log_date || todayIso(0), is_favorite: 0 };
       st.food_logs.unshift(entry);

@@ -43,10 +43,18 @@
     show_verification_badges: true,
   };
 
+  function localDateIso(d = new Date()) {
+    const dt = d instanceof Date ? d : new Date(d);
+    const y = dt.getFullYear();
+    const m = String(dt.getMonth() + 1).padStart(2, "0");
+    const day = String(dt.getDate()).padStart(2, "0");
+    return `${y}-${m}-${day}`;
+  }
+
   const state = {
     token: localStorage.getItem(TOKEN_KEY) || "",
     user: null,
-    selectedDate: new Date().toISOString().slice(0, 10),
+    selectedDate: localDateIso(),
     rangeDays: 14,
     activeView: "today",
     authMode: "login",
@@ -222,7 +230,11 @@
   }
 
   async function api(path, options = {}) {
-    const headers = { "Content-Type": "application/json", ...(options.headers || {}) };
+    const headers = {
+      "Content-Type": "application/json",
+      "X-Client-Date": localDateIso(),
+      ...(options.headers || {}),
+    };
     if (state.token) headers["Authorization"] = `Bearer ${state.token}`;
     if (location.protocol === "file:" && typeof window.auraFitOfflineFetch === "function") {
       return window.auraFitOfflineFetch(path, options, headers);
@@ -408,12 +420,16 @@
         const res = await api("/api/auth/request-reset", { method: "POST", body: JSON.stringify({ email }) });
         const hintEl = $("#reset-token-hint");
         if (hintEl) {
-          hintEl.textContent = res.reset_token ? `Reset token: ${res.reset_token}` : (res.message || "If registered, check your reset instructions.");
+          hintEl.textContent = res.message || "If an active account exists for that email, password reset instructions have been sent.";
           hintEl.classList.remove("hidden");
         }
-        if (res.reset_token && $("#reset-token-input")) $("#reset-token-input").value = res.reset_token;
-        showToast(res.message || "Reset requested");
+        showToast(res.message || "Reset instructions requested");
       } catch (err) {
+        const hintEl = $("#reset-token-hint");
+        if (hintEl) {
+          hintEl.textContent = err.message || "Password reset is unavailable right now.";
+          hintEl.classList.remove("hidden");
+        }
         showToast(err.message);
       }
     });
@@ -2537,9 +2553,9 @@
       loadDashboard();
     });
     const shiftDate = (delta) => {
-      const d = new Date(state.selectedDate + "T00:00:00");
-      d.setDate(d.getDate() + delta);
-      state.selectedDate = d.toISOString().slice(0, 10);
+      const [y, m, day] = state.selectedDate.split("-").map(Number);
+      const d = new Date(y, (m || 1) - 1, (day || 1) + delta);
+      state.selectedDate = localDateIso(d);
       if ($("#date-picker")) $("#date-picker").value = state.selectedDate;
       loadDashboard();
     };
@@ -3049,9 +3065,10 @@
       try {
         const res = await api("/api/auth/verify-email/request", { method: "POST" });
         $("#sec-verify-box")?.classList.remove("hidden");
-        if ($("#sec-verify-hint")) $("#sec-verify-hint").textContent = res.verification_token ? `Token: ${res.verification_token}` : res.message;
-        if (res.verification_token && $("#sec-verify-tok-input")) $("#sec-verify-tok-input").value = res.verification_token;
+        if ($("#sec-verify-hint")) $("#sec-verify-hint").textContent = res.message || "Verification instructions sent to your email.";
       } catch (err) {
+        $("#sec-verify-box")?.classList.remove("hidden");
+        if ($("#sec-verify-hint")) $("#sec-verify-hint").textContent = err.message || "Email verification is unavailable right now.";
         showToast(err.message);
       }
     });
