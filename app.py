@@ -1445,6 +1445,7 @@ def dashboard() -> Any:
                 "avg_hr": int(w_day.get("avg_hr", 0)),
                 "sleep_hours": float(w_day.get("sleep_hours", 0)),
                 "weight_kg": m_day.get("weight_kg") or last_weight,
+                "has_weight_log": bool(m_day.get("weight_kg")),
                 "water_ml": int(m_day.get("water_ml", 0)),
             }
         )

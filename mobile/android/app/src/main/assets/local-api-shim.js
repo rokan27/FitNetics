@@ -620,7 +620,8 @@
         const d = todayIso(-i);
         const df = st.food_logs.filter((f) => f.user_id === uid && f.log_date === d);
         const dw = st.wearables.find((w) => w.user_id === uid && w.log_date === d) || {};
-        timeline.push({ date: d, label: d.slice(5), calories_in: df.reduce((s, f) => s + Number(f.calories || 0), 0), active_calories: dw.active_calories || 0, steps: dw.steps || 0, avg_hr: dw.avg_hr || 0, weight_kg: prof.weight_kg });
+        const dm = st.metrics.find((m) => m.user_id === uid && m.log_date === d);
+        timeline.push({ date: d, label: d.slice(5), calories_in: df.reduce((s, f) => s + Number(f.calories || 0), 0), active_calories: dw.active_calories || 0, steps: dw.steps || 0, avg_hr: dw.avg_hr || 0, weight_kg: dm?.weight_kg || prof.weight_kg, has_weight_log: Boolean(dm?.weight_kg) });
       }
       const heatmap = [];
       for (let i = 27; i >= 0; i--) {

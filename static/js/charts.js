@@ -130,6 +130,27 @@ const AuraCharts = (() => {
     }
   }
 
+  function setChartEmpty(canvasEl, isEmpty, message) {
+    if (!canvasEl) return false;
+    const parent = canvasEl.parentElement;
+    if (!parent) return isEmpty;
+    let emptyEl = parent.querySelector(".chart-empty-msg");
+    if (isEmpty) {
+      canvasEl.style.display = "none";
+      if (!emptyEl) {
+        emptyEl = document.createElement("p");
+        emptyEl.className = "chart-empty-msg muted";
+        parent.appendChild(emptyEl);
+      }
+      emptyEl.textContent = message;
+      emptyEl.style.display = "flex";
+      return true;
+    }
+    canvasEl.style.display = "block";
+    if (emptyEl) emptyEl.style.display = "none";
+    return false;
+  }
+
   function renderAllCharts(timeline, profile) {
     if (typeof Chart === "undefined") {
       return;
@@ -141,136 +162,145 @@ const AuraCharts = (() => {
     destroyChart("calories");
     const calCtx = document.getElementById("calories-chart");
     if (calCtx) {
-      instances.calories = new Chart(calCtx, {
-        type: "bar",
-        data: {
-          labels,
-          datasets: [
-            {
-              label: "Food Intake (kcal)",
-              data: timeline.map((d) => d.calories_in),
-              backgroundColor: "rgba(99, 102, 241, 0.78)",
-              borderRadius: 6,
-            },
-            {
-              label: "Watch Burn (kcal)",
-              data: timeline.map((d) => d.active_calories),
-              backgroundColor: p.accent,
-              borderRadius: 6,
-            },
-          ],
-        },
-        options: {
-          responsive: true,
-          maintainAspectRatio: false,
-          plugins: {
-            legend: { labels: { color: p.text, boxWidth: 10 } },
+      const hasCalData = timeline.some((d) => Number(d.calories_in || 0) > 0 || Number(d.active_calories || 0) > 0);
+      if (!setChartEmpty(calCtx, !hasCalData, "Log your first meal on Today to see your calorie trend.")) {
+        instances.calories = new Chart(calCtx, {
+          type: "bar",
+          data: {
+            labels,
+            datasets: [
+              {
+                label: "Food Intake (kcal)",
+                data: timeline.map((d) => d.calories_in),
+                backgroundColor: "rgba(99, 102, 241, 0.78)",
+                borderRadius: 6,
+              },
+              {
+                label: "Watch Burn (kcal)",
+                data: timeline.map((d) => d.active_calories),
+                backgroundColor: p.accent,
+                borderRadius: 6,
+              },
+            ],
           },
-          scales: {
-            x: { ticks: { color: p.muted }, grid: { display: false } },
-            y: { ticks: { color: p.muted }, grid: { color: p.grid } },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: {
+              legend: { labels: { color: p.text, boxWidth: 10 } },
+            },
+            scales: {
+              x: { ticks: { color: p.muted }, grid: { display: false } },
+              y: { ticks: { color: p.muted }, grid: { color: p.grid } },
+            },
           },
-        },
-      });
+        });
+      }
     }
 
     // 2. Weight Progression
     destroyChart("weight");
     const weightCtx = document.getElementById("weight-chart");
     if (weightCtx) {
-      const isImp = profile?.units === "imperial" || profile?.preferences?.unit_system === "imperial";
-      const factor = isImp ? 2.20462 : 1;
-      const unitLbl = isImp ? "lb" : "kg";
-      const targetLine = timeline.map(() => Number((profile.target_weight_kg * factor).toFixed(1)));
-      instances.weight = new Chart(weightCtx, {
-        type: "line",
-        data: {
-          labels,
-          datasets: [
-            {
-              label: `Weight (${unitLbl})`,
-              data: timeline.map((d) => Number((d.weight_kg * factor).toFixed(1))),
-              borderColor: p.accent,
-              backgroundColor: "rgba(16, 185, 129, 0.14)",
-              fill: true,
-              tension: 0.35,
-              pointRadius: 3,
-            },
-            {
-              label: `Target (${unitLbl})`,
-              data: targetLine,
-              borderColor: p.amber,
-              borderDash: [5, 5],
-              pointRadius: 0,
-              fill: false,
-            },
-          ],
-        },
-        options: {
-          responsive: true,
-          maintainAspectRatio: false,
-          plugins: {
-            legend: { labels: { color: p.text, boxWidth: 10 } },
+      const hasWeightData = timeline.some((d) => d.has_weight_log);
+      if (!setChartEmpty(weightCtx, !hasWeightData, "Log your weight above to start tracking your trend.")) {
+        const isImp = profile?.units === "imperial" || profile?.preferences?.unit_system === "imperial";
+        const factor = isImp ? 2.20462 : 1;
+        const unitLbl = isImp ? "lb" : "kg";
+        const targetLine = timeline.map(() => Number((profile.target_weight_kg * factor).toFixed(1)));
+        instances.weight = new Chart(weightCtx, {
+          type: "line",
+          data: {
+            labels,
+            datasets: [
+              {
+                label: `Weight (${unitLbl})`,
+                data: timeline.map((d) => Number((d.weight_kg * factor).toFixed(1))),
+                borderColor: p.accent,
+                backgroundColor: "rgba(16, 185, 129, 0.14)",
+                fill: true,
+                tension: 0.35,
+                pointRadius: 3,
+              },
+              {
+                label: `Target (${unitLbl})`,
+                data: targetLine,
+                borderColor: p.amber,
+                borderDash: [5, 5],
+                pointRadius: 0,
+                fill: false,
+              },
+            ],
           },
-          scales: {
-            x: { ticks: { color: p.muted }, grid: { display: false } },
-            y: { ticks: { color: p.muted }, grid: { color: p.grid } },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: {
+              legend: { labels: { color: p.text, boxWidth: 10 } },
+            },
+            scales: {
+              x: { ticks: { color: p.muted }, grid: { display: false } },
+              y: { ticks: { color: p.muted }, grid: { color: p.grid } },
+            },
           },
-        },
-      });
+        });
+      }
     }
 
     // 3. Smartwatch Steps & Heart Rate Dual-Axis
     destroyChart("watch");
     const watchCtx = document.getElementById("watch-chart");
     if (watchCtx) {
-      instances.watch = new Chart(watchCtx, {
-        type: "bar",
-        data: {
-          labels,
-          datasets: [
-            {
-              label: "Steps",
-              data: timeline.map((d) => d.steps),
-              backgroundColor: "rgba(16, 185, 129, 0.45)",
-              borderRadius: 6,
-              yAxisID: "y",
-            },
-            {
-              label: "Avg HR (bpm)",
-              data: timeline.map((d) => d.avg_hr),
-              type: "line",
-              borderColor: p.rose,
-              backgroundColor: p.rose,
-              tension: 0.35,
-              pointRadius: 3,
-              yAxisID: "y1",
-            },
-          ],
-        },
-        options: {
-          responsive: true,
-          maintainAspectRatio: false,
-          plugins: {
-            legend: { labels: { color: p.text, boxWidth: 10 } },
+      const hasWatchData = timeline.some((d) => Number(d.steps || 0) > 0 || Number(d.avg_hr || 0) > 0);
+      if (!setChartEmpty(watchCtx, !hasWatchData, "Connect a Bluetooth heart rate monitor or log steps to see activity trends.")) {
+        instances.watch = new Chart(watchCtx, {
+          type: "bar",
+          data: {
+            labels,
+            datasets: [
+              {
+                label: "Steps",
+                data: timeline.map((d) => d.steps),
+                backgroundColor: "rgba(16, 185, 129, 0.45)",
+                borderRadius: 6,
+                yAxisID: "y",
+              },
+              {
+                label: "Avg HR (bpm)",
+                data: timeline.map((d) => d.avg_hr),
+                type: "line",
+                borderColor: p.rose,
+                backgroundColor: p.rose,
+                tension: 0.35,
+                pointRadius: 3,
+                yAxisID: "y1",
+              },
+            ],
           },
-          scales: {
-            x: { ticks: { color: p.muted }, grid: { display: false } },
-            y: {
-              position: "left",
-              ticks: { color: p.muted },
-              grid: { color: p.grid },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: {
+              legend: { labels: { color: p.text, boxWidth: 10 } },
             },
-            y1: {
-              position: "right",
-              ticks: { color: p.rose },
-              grid: { drawOnChartArea: false },
-              suggestedMin: 55,
-              suggestedMax: 110,
+            scales: {
+              x: { ticks: { color: p.muted }, grid: { display: false } },
+              y: {
+                position: "left",
+                ticks: { color: p.muted },
+                grid: { color: p.grid },
+              },
+              y1: {
+                position: "right",
+                ticks: { color: p.rose },
+                grid: { drawOnChartArea: false },
+                suggestedMin: 55,
+                suggestedMax: 110,
+              },
             },
           },
-        },
-      });
+        });
+      }
     }
   }
 
@@ -283,6 +313,8 @@ const AuraCharts = (() => {
 
     if (period === "week") {
       const weekSlice = timeline.slice(-7);
+      const hasWeek = weekSlice.some((d) => Number(d.calories_in || 0) > 0);
+      if (setChartEmpty(ctx, !hasWeek, "Log meals over the week to see your 7-day breakdown.")) return;
       instances.mfpCalories = new Chart(ctx, {
         type: "bar",
         data: {
@@ -318,16 +350,15 @@ const AuraCharts = (() => {
       mealCalories.snack || 0,
     ];
     const hasAny = vals.some((v) => v > 0);
+    if (setChartEmpty(ctx, !hasAny, "Log a meal to see calories by meal.")) return;
     instances.mfpCalories = new Chart(ctx, {
       type: "doughnut",
       data: {
         labels: ["Breakfast", "Lunch", "Dinner", "Snacks"],
         datasets: [
           {
-            data: hasAny ? vals : [1, 0, 0, 0],
-            backgroundColor: hasAny
-              ? ["#3b82f6", p.accent, p.amber, p.indigo]
-              : [p.track, p.track, p.track, p.track],
+            data: vals,
+            backgroundColor: ["#3b82f6", p.accent, p.amber, p.indigo],
             borderWidth: 0,
           },
         ],
@@ -348,6 +379,7 @@ const AuraCharts = (() => {
     if (!ctx) return;
     const p = getPalette();
     const kcalVals = [carbsG * 4, fatG * 9, proteinG * 4];
+    if (setChartEmpty(ctx, !kcalVals.some((v) => v > 0), "Log a meal to see your macro split.")) return;
     const hasAny = kcalVals.some((v) => v > 0);
 
     instances.mfpMacros = new Chart(ctx, {
