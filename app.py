@@ -2280,7 +2280,7 @@ def search_foods() -> Any:
                     **item,
                     "source": src_lbl,
                     "verification": item.get("verification", "verified_curated"),
-                    "verification_label": "Verified Curated",
+                    "verification_label": "Standard",
                     "verified": True,
                     "_rel": rel,
                 }

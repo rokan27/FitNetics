@@ -479,7 +479,7 @@
         if (foodGroup !== "all" && (f.food_group || "mains") !== foodGroup) return null;
         const rel = scoreFood(f, qTokens, q);
         if (qTokens.length && rel <= 0) return null;
-        return { ...f, name: f.name || f.food_name, _rel: rel, verified: true, verification: "verified_curated", verification_label: "Verified Curated", source: f.cuisine || "curated" };
+        return { ...f, name: f.name || f.food_name, _rel: rel, verified: true, verification: "verified_curated", verification_label: "Standard", source: f.cuisine || "standard" };
       }).filter(Boolean);
 
       let localMatches = filterLocal(false);
@@ -511,7 +511,7 @@
     if (path.startsWith("/api/foods/barcode/")) {
       const code = path.split("/").pop().replace(/\D/g, "");
       const local = (window.AURAFIT_CURATED_FOODS || []).find((f) => f.barcode === code);
-      if (local) return jsonRes({ food: { ...local, verification_label: "Verified Curated", verified: true } });
+      if (local) return jsonRes({ food: { ...local, verification_label: "Standard", verified: true } });
       return jsonRes({ error: "Barcode not found offline" }, 404);
     }
 
