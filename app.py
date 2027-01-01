@@ -3677,6 +3677,7 @@ UNIT_WEIGHT_GRAMS = {
     "cup": 200.0,
     "cups": 200.0,
     "katori": 150.0,
+    "roti": 35.0,
     "glass": 250.0,
 }
 

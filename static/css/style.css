@@ -2426,6 +2426,53 @@ input, select, textarea {
   min-width: 44px;
   min-height: 44px;
 }
+
+/* Slim, dismissible guest reminder */
+.guest-reminder {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 2px 6px 2px 12px;
+  margin-bottom: 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--surface-alt);
+  color: var(--muted);
+  font-size: 0.875rem;
+  flex-wrap: nowrap;
+}
+.guest-reminder > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.guest-reminder .btn-group {
+  flex-wrap: nowrap;
+  flex-shrink: 0;
+  gap: 0;
+}
+.guest-save-link {
+  background: transparent;
+  border: none;
+  color: var(--accent);
+  font-weight: 600;
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  padding: 0 10px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.guest-dismiss-btn {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  font-size: 1.25rem;
+  background: transparent;
+  border: none;
+}
 .settings-nav-row {
   min-height: 56px;
 }
@@ -2797,6 +2844,53 @@ input, select, textarea {
 .date-arrow-btn {
   min-width: 44px;
   min-height: 44px;
+}
+
+/* Slim, dismissible guest reminder */
+.guest-reminder {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 2px 6px 2px 12px;
+  margin-bottom: 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--surface-alt);
+  color: var(--muted);
+  font-size: 0.875rem;
+  flex-wrap: nowrap;
+}
+.guest-reminder > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.guest-reminder .btn-group {
+  flex-wrap: nowrap;
+  flex-shrink: 0;
+  gap: 0;
+}
+.guest-save-link {
+  background: transparent;
+  border: none;
+  color: var(--accent);
+  font-weight: 600;
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  padding: 0 10px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.guest-dismiss-btn {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  font-size: 1.25rem;
+  background: transparent;
+  border: none;
 }
 @media (min-width: 1025px) {
   .bottom-sheet-backdrop {

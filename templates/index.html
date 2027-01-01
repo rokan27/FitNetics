@@ -13,11 +13,11 @@
     href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap"
     rel="stylesheet"
   />
-  <link rel="stylesheet" href="/static/css/style.css?v=22" />
+  <link rel="stylesheet" href="/static/css/style.css?v=23" />
   <script src="/static/vendor/chart.umd.min.js" defer></script>
-  <script src="/static/js/logos.js?v=22" defer></script>
-  <script src="/static/js/charts.js?v=22" defer></script>
-  <script src="/static/js/app.js?v=22" defer></script>
+  <script src="/static/js/logos.js?v=23" defer></script>
+  <script src="/static/js/charts.js?v=23" defer></script>
+  <script src="/static/js/app.js?v=23" defer></script>
 </head>
 <body>
   <!-- AUTH VIEW -->
@@ -159,12 +159,12 @@
         <strong id="maintenance-banner-text"></strong>
       </div>
 
-      <div id="guest-upgrade-banner" class="guest-banner hidden">
-        <div>
-          <strong>Guest session active</strong>
-          <span class="muted">Create a free account to save your data permanently.</span>
+      <div id="guest-upgrade-banner" class="guest-reminder hidden" role="status">
+        <span>Guest session &middot; save your logs before leaving</span>
+        <div class="btn-group">
+          <button type="button" id="guest-upgrade-open-btn" class="link-btn guest-save-link">Save</button>
+          <button type="button" id="guest-banner-dismiss-btn" class="btn btn-ghost guest-dismiss-btn" aria-label="Dismiss reminder">&times;</button>
         </div>
-        <button type="button" id="guest-upgrade-open-btn" class="btn btn-primary btn-xs">Save Account</button>
       </div>
 
       <div id="update-available-banner" class="guest-banner update-banner hidden">
@@ -1102,9 +1102,10 @@
         <div class="field">
           <label for="portion-unit-select">Unit</label>
           <select id="portion-unit-select">
-            <option value="katori">katori (150 ml)</option>
-            <option value="glass">glass (250 ml)</option>
+            <option value="katori">katori (150 g)</option>
+            <option value="roti">roti (35 g)</option>
             <option value="piece">piece</option>
+            <option value="glass">glass (250 ml)</option>
             <option value="g">g</option>
             <option value="ml">ml</option>
             <option value="l">L</option>

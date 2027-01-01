@@ -2,7 +2,7 @@
   if (location.protocol !== "file:") return;
 
   const DB_KEY = "aurafit_offline_db_v4";
-  const UNIT_GRAMS = { g: 1, kg: 1000, ml: 1, l: 1000, oz: 28.3495, tbsp: 15, tsp: 5, cup: 200, katori: 150, glass: 250 };
+  const UNIT_GRAMS = { g: 1, kg: 1000, ml: 1, l: 1000, oz: 28.3495, tbsp: 15, tsp: 5, cup: 200, katori: 150, roti: 35, glass: 250 };
   const DEFAULT_PREFS = {
     theme_mode: "system",
     color_palette: "sage",

@@ -19,6 +19,7 @@
     tsp: 5,
     cup: 200,
     katori: 150,
+    roti: 35,
     glass: 250,
   };
 
@@ -355,7 +356,8 @@
     if ($("#sidebar-user-name")) $("#sidebar-user-name").textContent = name;
     applyAvatarToElement($("#sidebar-user-avatar"), name, state.avatarData);
     applyAvatarToElement($("#topbar-user-avatar"), name, state.avatarData);
-    $("#guest-upgrade-banner")?.classList.toggle("hidden", !user?.is_guest);
+    const guestDismissed = sessionStorage.getItem("fn_guest_banner_dismissed") === "1";
+    $("#guest-upgrade-banner")?.classList.toggle("hidden", !user?.is_guest || guestDismissed);
     const isAdmin = Boolean(user?.is_admin && !user?.is_guest);
     $("#nav-admin-link")?.classList.toggle("hidden", !isAdmin);
     $("#settings-admin-row")?.classList.toggle("hidden", !isAdmin);
@@ -364,10 +366,11 @@
     if ($("#date-picker")) $("#date-picker").value = state.selectedDate;
     loadDashboard();
     loadRecipes();
-    checkForAppUpdates(false);
 
     if (profile && profile.onboarding_completed === false) {
       openOnboardingModal(profile);
+    } else if (!user?.is_guest) {
+      checkForAppUpdates(false);
     }
   }
 
@@ -410,7 +413,8 @@
         }
         state.token = res.token;
         localStorage.setItem(TOKEN_KEY, res.token);
-        enterApp(res.user, res.profile);
+        const mergedProf = { ...(res.profile || {}), onboarding_completed: res.onboarding_completed ?? res.profile?.onboarding_completed ?? true };
+        enterApp(res.user, mergedProf);
       } catch (err) {
         if (errEl) {
           errEl.textContent = err.message;
@@ -459,8 +463,8 @@
         const res = await api("/api/auth/guest", { method: "POST" });
         state.token = res.token;
         localStorage.setItem(TOKEN_KEY, res.token);
-        enterApp(res.user, res.profile);
-        showToast("Temporary Guest session started");
+        const mergedProf = { ...(res.profile || {}), onboarding_completed: res.onboarding_completed ?? res.profile?.onboarding_completed ?? false };
+        enterApp(res.user, mergedProf);
       } catch (err) {
         showToast(err.message);
       }
@@ -468,6 +472,10 @@
 
     $("#guest-upgrade-open-btn")?.addEventListener("click", () => {
       $("#upgrade-guest-modal")?.classList.remove("hidden");
+    });
+    $("#guest-banner-dismiss-btn")?.addEventListener("click", () => {
+      sessionStorage.setItem("fn_guest_banner_dismissed", "1");
+      $("#guest-upgrade-banner")?.classList.add("hidden");
     });
     $("#upgrade-close-btn")?.addEventListener("click", () => $("#upgrade-guest-modal")?.classList.add("hidden"));
     $("#upgrade-cancel-btn")?.addEventListener("click", () => $("#upgrade-guest-modal")?.classList.add("hidden"));
@@ -1205,6 +1213,46 @@
     return m ? Number(m[1]) : 100;
   }
 
+  function detectDefaultPortion(item, baseG) {
+    const hay = `${item.food_name || item.name || ""} ${item.serving || ""}`.toLowerCase();
+    if (/\b(roti|chapati|phulka|paratha|naan|bhakri|thepla)\b/.test(hay)) {
+      return {
+        unit: "roti",
+        amount: 1,
+        presets: [["1 roti", 1, "roti"], ["2 roti", 2, "roti"], ["3 roti", 3, "roti"], ["4 roti", 4, "roti"], ["100 g", 100, "g"]],
+      };
+    }
+    if (/\b(milk|lassi|chaas|buttermilk|chai|tea|coffee|juice|shake|smoothie|water|soup|nimbu|sharbat)\b/.test(hay)) {
+      return {
+        unit: "glass",
+        amount: 1,
+        presets: [["1 glass (250 ml)", 1, "glass"], ["200 ml", 200, "ml"], ["300 ml", 300, "ml"], ["500 ml", 500, "ml"], ["1 L", 1, "l"]],
+      };
+    }
+    if (/\b(dal|daal|sabzi|sabji|curry|rajma|chole|chana|kadhi|sambar|khichdi|poha|upma|raita|curd|dahi|gravy|kheer|halwa|paneer bhurji|bharta)\b/.test(hay)) {
+      return {
+        unit: "katori",
+        amount: 1,
+        presets: [["0.5 katori", 0.5, "katori"], ["1 katori", 1, "katori"], ["1.5 katori", 1.5, "katori"], ["2 katori", 2, "katori"], ["100 g", 100, "g"]],
+      };
+    }
+    if (/\b(egg|eggs|idli|dosa|vada|samosa|dhokla|apple|banana|orange|cookie|biscuit|bread|slice|ladoo|laddu|barfi|momo|momos|cutlet|tikki|pakora|kachori|puff)\b/.test(hay)) {
+      return {
+        unit: "piece",
+        amount: 1,
+        presets: [["1 piece", 1, "piece"], ["2 pieces", 2, "piece"], ["3 pieces", 3, "piece"], ["4 pieces", 4, "piece"], ["100 g", 100, "g"]],
+      };
+    }
+    const isLiquid = /\bml\b|\bl\b|oil|ghee|syrup/i.test(hay);
+    return {
+      unit: isLiquid ? "ml" : "g",
+      amount: baseG,
+      presets: isLiquid
+        ? [["10 ml", 10, "ml"], ["1 tbsp", 1, "tbsp"], ["100 ml", 100, "ml"], ["200 ml", 200, "ml"], ["1 glass", 1, "glass"]]
+        : [["50 g", 50, "g"], ["100 g", 100, "g"], ["150 g", 150, "g"], ["1 katori", 1, "katori"], ["1 serving", 1, "serving"]],
+    };
+  }
+
   function openPortionModal(item, existingLog = null) {
     state.portionItem = item;
     state.portionLogId = existingLog ? existingLog.id : null;
@@ -1214,19 +1262,16 @@
     if ($("#portion-base-info")) $("#portion-base-info").textContent = `Reference: ${item.serving || `${baseG}g`} (${item.calories} kcal)`;
     if ($("#portion-meal-select")) $("#portion-meal-select").value = existingLog?.meal_type || item.meal_type || $("#meal-type-select")?.value || "lunch";
 
-    const isLiquid = /ml|milk|lassi|chaas|coffee|tea|chai|juice|water|soup|shake/i.test(`${title} ${item.serving || ""}`);
+    const def = detectDefaultPortion(item, baseG);
     if ($("#portion-unit-select")) {
-      $("#portion-unit-select").value = existingLog ? "serving" : (isLiquid ? "ml" : "g");
+      $("#portion-unit-select").value = existingLog ? "serving" : def.unit;
     }
     if ($("#portion-amount-input")) {
-      $("#portion-amount-input").value = existingLog ? "1" : String(baseG);
+      $("#portion-amount-input").value = existingLog ? "1" : String(def.amount);
     }
 
-    const presets = isLiquid
-      ? [["100ml", 100, "ml"], ["200ml", 200, "ml"], ["250ml Glass", 250, "ml"], ["500ml", 500, "ml"], ["1 L", 1, "l"]]
-      : [["50g", 50, "g"], ["100g", 100, "g"], ["150g", 150, "g"], ["200g", 200, "g"], ["1 Serving", 1, "serving"], ["2 Servings", 2, "serving"]];
     if ($("#portion-presets")) {
-      $("#portion-presets").innerHTML = presets
+      $("#portion-presets").innerHTML = def.presets
         .map(([lbl, amt, u]) => `<button type="button" class="region-pill" data-p-amt="${amt}" data-p-unit="${u}">${lbl}</button>`)
         .join("");
       $("#portion-presets").querySelectorAll("[data-p-amt]").forEach((b) => {
@@ -1237,7 +1282,7 @@
         });
       });
     }
-    if ($("#portion-confirm-btn")) $("#portion-confirm-btn").textContent = existingLog ? "Update Entry" : "Add to Diary";
+    if ($("#portion-confirm-btn")) $("#portion-confirm-btn").textContent = existingLog ? "Update Entry" : "Log Food";
     refreshPortionPreview();
     $("#portion-modal")?.classList.remove("hidden");
   }
@@ -1249,12 +1294,16 @@
     const unit = $("#portion-unit-select")?.value || "serving";
     const baseG = detectFoodBaseGrams(item);
     let scale = 1;
-    if (unit === "serving") {
+    if (unit === "serving" || unit === "piece") {
       scale = amt;
     } else if (UNIT_GRAMS[unit]) {
       scale = (amt * UNIT_GRAMS[unit]) / Math.max(1, baseG);
     }
-    const label = unit === "serving" ? `${amt} serving${amt === 1 ? "" : "s"}` : `${amt} ${unit}`;
+    const label = unit === "serving"
+      ? `${amt} serving${amt === 1 ? "" : "s"}`
+      : unit === "piece"
+        ? `${amt} piece${amt === 1 ? "" : "s"}`
+        : `${amt} ${unit}`;
     return { scale, label };
   }
 
@@ -3527,9 +3576,18 @@
     ["#ob-activity", "#ob-age", "#ob-gender", "#ob-height", "#ob-weight"].forEach((s) => $(s)?.addEventListener("input", updateOnboardingPreview));
     $("#ob-next-btn")?.addEventListener("click", () => { if (obStep < 3) { obStep += 1; renderOnboardingStep(); } });
     $("#ob-back-btn")?.addEventListener("click", () => { if (obStep > 1) { obStep -= 1; renderOnboardingStep(); } });
+    const defaultMealForNow = () => {
+      const hr = new Date().getHours();
+      if (hr < 11) return "breakfast";
+      if (hr < 16) return "lunch";
+      if (hr < 20) return "snack";
+      return "dinner";
+    };
     $("#ob-skip-btn")?.addEventListener("click", async () => {
       await api("/api/profile", { method: "PUT", body: JSON.stringify({ recalculate: false, onboarding_completed: true }) });
       $("#onboarding-modal")?.classList.add("hidden");
+      switchView("today");
+      openAddFoodSheet(defaultMealForNow());
     });
     $("#ob-finish-btn")?.addEventListener("click", async () => {
       await api("/api/profile", {
@@ -3551,8 +3609,9 @@
         }),
       });
       $("#onboarding-modal")?.classList.add("hidden");
-      showToast("Plan saved");
-      loadDashboard();
+      await loadDashboard(true);
+      switchView("today");
+      openAddFoodSheet(defaultMealForNow());
     });
     $("#rerun-onboarding-btn")?.addEventListener("click", () => openOnboardingModal(state.dashboard?.profile));
 
