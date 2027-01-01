@@ -2,6 +2,32 @@
 
 All notable changes across immutable versioned releases.
 
+## [5.2.0] - 2027-01-01 (Build 21)
+### Security & Correctness (Phase 1)
+- Removed password-reset and email-verification token exposure from all HTTP responses (`/api/auth/request-reset`, `/api/auth/verify-email/request`, `/api/admin/users/<id>/reset-password`). Added optional SMTP delivery (`SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM`, `SMTP_USE_TLS`); returns HTTP `503` when SMTP is not configured and identical responses whether or not an account exists.
+- Replaced UTC `toISOString().slice(0, 10)` local-day logic in `app.js` and `local-api-shim.js` with local calendar dates (`localDateIso()` / `todayIso()`), sent `X-Client-Date` on requests, fixed `copy_yesterday_meals()` to accept `log_date`, and added `/api/food-logs/copy-yesterday` to the offline shim.
+- Removed silent first-user / guest-upgrade promotion to `super_admin` when `AURAFIT_ADMIN_EMAIL` is unset.
+- Added production `AURAFIT_SECRET` startup check (`configure_app_secret()`) and hardened `UPDATE`/`SELECT` ownership scoping.
+- Added `pytest` suites (`tests/test_phase1_security.py`, `tests/test_phase4_polish.py`).
+
+### Declutter & Information Architecture (Phase 2)
+- Simplified mobile navigation to 4 tabs (**Today**, **Food**, **Workouts**, **Progress**) plus profile icon for **Settings**.
+- Cut **Today** mobile scroll height from `3967px` down to a focused daily view (date switcher, one calorie summary, three macro bars, water, four meal sections with **+ Add**).
+- Added the **Add Food** bottom sheet with autofocus search, favourites/frequent/recents first, barcode scanner, custom food, **Copy yesterday**, 1-tap logging, and **Undo** toast.
+- Reorganized **Settings** into compact grouped sub-pages (**Profile and goals**, **Appearance**, **Account and security**, **Data**, and **More** for challenges, grocery planner, and Bluetooth heart rate). Removed All Tools grid, vibe strip, layout toggles, 4-palette/logo pickers, Simulate Watch Sync, LAN URL on web, and test notification button.
+- Added real `has_weight_log` detection and single-line empty states for charts with no data.
+
+### Visual Design & Smoothness (Phase 3)
+- Unified Light (`#F8F9F8` / `#FFFFFF` / `#0D7A5F`) and Dark (`#0C0F0E` / `#151A18` / `#2ED3A2`) palette with WCAG AA/AAA contrast, `44px` minimum touch targets, `16px` inputs, `44px` calorie hero, visible `:focus-visible` outlines, and safe-area padding.
+- Replaced card-heavy Today stacking with flat hairline dividers; removed decorative gradients and jargon (`Standard`, `On (authenticator app)`, `Activity saved`).
+- Removed seeded fake challenge competitors (`Rohan Verma`, `Priya Nair`, `Kabir Mehta`).
+- Added shared `150–220 ms` ease-out motion tokens, GPU `scaleX` macro bars, meal row enter/collapse animations, swipe-down bottom sheet dismissal, back-button overlay closing, slim offline strip, inline error Retry box, and optimistic UI with rollback on save errors.
+
+### Feature Polish (Phase 4)
+- Fixed onboarding detection for new guest/registered accounts, suppressed stacked update popups on first launch, and routed onboarding completion/skip straight into opening the Add Food sheet.
+- Added `roti` (`35g`) alongside `katori` (`150g`), `glass` (`250ml`), and `piece` across backend, web, and offline shim with smart Indian dish defaults.
+- Replaced the bulky guest banner with a slim single-line dismissible reminder with verified full data carryover on account upgrade.
+
 ## [5.1.0] - 2026-12-25 (Build 20)
 ### Added & Improved
 - **Selectable Dual-Mode Brand Logos (4 Styles × Light/Dark/Auto):** Users can switch between `Sage`, `Paper`, `Cream`, and `OLED` FitNetics emblems in Light, Dark, or Auto brightness inside both **Themes & Hub** and **Settings -> Appearance** (syncing live across header, sidebar, `/admin`, and browser favicon).

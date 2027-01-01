@@ -825,75 +825,20 @@ def record_login_event(
 
 
 def ensure_social_challenges(conn: sqlite3.Connection) -> None:
-    """Ensure campus fitness challenges & peer demo competitors exist on any DB."""
+    """Remove legacy fake peer accounts and seed open challenges with real participants only."""
+    conn.execute("DELETE FROM users WHERE account_status = 'system_peer' OR email IN ('rohan@campus.fit', 'priya@campus.fit', 'kabir@campus.fit')")
     if conn.execute("SELECT COUNT(*) AS c FROM challenges").fetchone()["c"] > 0:
+        conn.commit()
         return
     now_iso = utc_now_iso()
-    demo_row = conn.execute(
-        "SELECT id FROM users WHERE email = ?", ("demo@aurafit.app",)
-    ).fetchone()
-    creator_id = demo_row["id"] if demo_row else None
-
-    peer_seeds = [
-        ("rohan@campus.fit", "Rohan Verma", 11200, 3250),
-        ("priya@campus.fit", "Priya Nair", 10450, 2600),
-        ("kabir@campus.fit", "Kabir Mehta", 8700, 4100),
-    ]
-    peer_ids: list[int] = []
-    pw_hash, salt = hash_password(secrets.token_urlsafe(24))
-    today = date.today()
-
-    for email, name, avg_steps, gym_vol in peer_seeds:
-        u = conn.execute("SELECT id FROM users WHERE email = ?", (email,)).fetchone()
-        if not u:
-            cur = conn.execute(
-                "INSERT INTO users (email, name, password_hash, salt, role, account_status, created_at) VALUES (?, ?, ?, ?, 'user', 'system_peer', ?)",
-                (email, name, pw_hash, salt, now_iso),
-            )
-            uid = cur.lastrowid
-            conn.execute(
-                "INSERT INTO profiles (user_id, updated_at) VALUES (?, ?)",
-                (uid, now_iso),
-            )
-            for offset in range(7):
-                d = (today - timedelta(days=offset)).isoformat()
-                conn.execute(
-                    """
-                    INSERT OR IGNORE INTO wearable_logs (
-                        user_id, log_date, steps, active_calories, avg_hr, resting_hr,
-                        sleep_hours, workout_minutes, workout_type, device_name, synced_at
-                    ) VALUES (?, ?, ?, ?, 78, 56, 7.5, 45, 'Running', 'Peer Watch', ?)
-                    """,
-                    (uid, d, avg_steps + (offset * 120), int(avg_steps * 0.044), now_iso),
-                )
-            conn.execute(
-                """
-                INSERT INTO workout_logs (
-                    user_id, log_date, exercise_name, muscle_group, sets, reps, weight_kg,
-                    rest_sec, volume_kg, est_1rm_kg, notes, created_at
-                ) VALUES (?, ?, 'Barbell Squat', 'Legs', 4, 8, ?, 90, ?, ?, 'Campus peer', ?)
-                """,
-                (uid, today.isoformat(), round(gym_vol / 32, 1), gym_vol, round((gym_vol / 32) * 1.26, 1), now_iso),
-            )
-        else:
-            uid = u["id"]
-        peer_ids.append(uid)
-
     challenge_defs = [
         ("7-Day 70K Steps Sprint", "steps", 70000, "STEPS70K"),
         ("Weekly Iron Volume Club", "volume", 12000, "IRON12K"),
         ("14-Day Protein & Log Streak", "logs", 30, "STREAK14"),
     ]
     for title, metric, target, code in challenge_defs:
-        cur = conn.execute(
-            "INSERT INTO challenges (title, metric, target_value, invite_code, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?)",
-            (title, metric, target, code, creator_id, now_iso),
+        conn.execute(
+            "INSERT INTO challenges (title, metric, target_value, invite_code, created_by, created_at) VALUES (?, ?, ?, ?, NULL, ?)",
+            (title, metric, target, code, now_iso),
         )
-        cid = cur.lastrowid
-        members = ([creator_id] if creator_id else []) + peer_ids
-        for uid in members:
-            conn.execute(
-                "INSERT OR IGNORE INTO challenge_members (challenge_id, user_id, joined_at) VALUES (?, ?, ?)",
-                (cid, uid, now_iso),
-            )
     conn.commit()

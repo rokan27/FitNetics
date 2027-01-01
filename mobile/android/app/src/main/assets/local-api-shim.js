@@ -2,7 +2,7 @@
   if (location.protocol !== "file:") return;
 
   const DB_KEY = "aurafit_offline_db_v4";
-  const UNIT_GRAMS = { g: 1, kg: 1000, ml: 1, l: 1000, oz: 28.3495, tbsp: 15, tsp: 5, cup: 200, katori: 150, glass: 250 };
+  const UNIT_GRAMS = { g: 1, kg: 1000, ml: 1, l: 1000, oz: 28.3495, tbsp: 15, tsp: 5, cup: 200, katori: 150, roti: 35, glass: 250 };
   const DEFAULT_PREFS = {
     theme_mode: "system",
     color_palette: "sage",
@@ -59,7 +59,10 @@
   function todayIso(offsetDays = 0) {
     const d = new Date();
     d.setDate(d.getDate() + offsetDays);
-    return d.toISOString().slice(0, 10);
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, "0");
+    const day = String(d.getDate()).padStart(2, "0");
+    return `${y}-${m}-${day}`;
   }
 
   function calcTargets(age, gender, height, weight, activity, goal) {
@@ -298,7 +301,7 @@
       if ((body.password || "").length < 6) return jsonRes({ error: "Password must be at least 6 characters" }, 400);
       if (st.users.some((u) => u.email === email)) return jsonRes({ error: "An account with this email already exists" }, 409);
       const id = ++st.nextId;
-      const isAdmin = st.users.filter((u) => !u.is_guest && u.is_admin).length === 0;
+      const isAdmin = false;
       const userObj = { id, email, name: (body.name || "Athlete").trim().slice(0, 60), password: body.password, is_admin: isAdmin, is_guest: false, created_at: new Date().toISOString() };
       st.users.push(userObj);
       const t = calcTargets(22, "male", 172, 70, "moderate", "maintain");
@@ -380,7 +383,6 @@
       auth.user.name = (body.name || auth.user.name).trim().slice(0, 60);
       auth.user.password = body.password;
       auth.user.is_guest = false;
-      if (st.users.filter((u) => !u.is_guest && u.is_admin).length === 0) auth.user.is_admin = true;
       saveStore(st);
       return jsonRes({ user: { id: uid, email: auth.user.email, name: auth.user.name, is_admin: Boolean(auth.user.is_admin), is_guest: false } });
     }
@@ -477,7 +479,7 @@
         if (foodGroup !== "all" && (f.food_group || "mains") !== foodGroup) return null;
         const rel = scoreFood(f, qTokens, q);
         if (qTokens.length && rel <= 0) return null;
-        return { ...f, name: f.name || f.food_name, _rel: rel, verified: true, verification: "verified_curated", verification_label: "Verified Curated", source: f.cuisine || "curated" };
+        return { ...f, name: f.name || f.food_name, _rel: rel, verified: true, verification: "verified_curated", verification_label: "Standard", source: f.cuisine || "standard" };
       }).filter(Boolean);
 
       let localMatches = filterLocal(false);
@@ -509,10 +511,22 @@
     if (path.startsWith("/api/foods/barcode/")) {
       const code = path.split("/").pop().replace(/\D/g, "");
       const local = (window.AURAFIT_CURATED_FOODS || []).find((f) => f.barcode === code);
-      if (local) return jsonRes({ food: { ...local, verification_label: "Verified Curated", verified: true } });
+      if (local) return jsonRes({ food: { ...local, verification_label: "Standard", verified: true } });
       return jsonRes({ error: "Barcode not found offline" }, 404);
     }
 
+    if (path === "/api/food-logs/copy-yesterday" && method === "POST") {
+      const targetDate = body.log_date || body.date || todayIso(0);
+      const [y, mo, day] = targetDate.split("-").map(Number);
+      const prevDt = new Date(y, (mo || 1) - 1, (day || 1) - 1);
+      const prevDate = `${prevDt.getFullYear()}-${String(prevDt.getMonth() + 1).padStart(2, "0")}-${String(prevDt.getDate()).padStart(2, "0")}`;
+      const prevRows = st.food_logs.filter((f) => f.user_id === uid && f.log_date === prevDate);
+      prevRows.forEach((r) => {
+        st.food_logs.unshift({ ...r, id: ++st.nextId, log_date: targetDate, source: "copied" });
+      });
+      saveStore(st);
+      return jsonRes({ copied: prevRows.length });
+    }
     if (path === "/api/food-logs" && method === "POST") {
       const entry = { ...body, id: ++st.nextId, user_id: uid, log_date: body.log_date || todayIso(0), is_favorite: 0 };
       st.food_logs.unshift(entry);
@@ -606,7 +620,8 @@
         const d = todayIso(-i);
         const df = st.food_logs.filter((f) => f.user_id === uid && f.log_date === d);
         const dw = st.wearables.find((w) => w.user_id === uid && w.log_date === d) || {};
-        timeline.push({ date: d, label: d.slice(5), calories_in: df.reduce((s, f) => s + Number(f.calories || 0), 0), active_calories: dw.active_calories || 0, steps: dw.steps || 0, avg_hr: dw.avg_hr || 0, weight_kg: prof.weight_kg });
+        const dm = st.metrics.find((m) => m.user_id === uid && m.log_date === d);
+        timeline.push({ date: d, label: d.slice(5), calories_in: df.reduce((s, f) => s + Number(f.calories || 0), 0), active_calories: dw.active_calories || 0, steps: dw.steps || 0, avg_hr: dw.avg_hr || 0, weight_kg: dm?.weight_kg || prof.weight_kg, has_weight_log: Boolean(dm?.weight_kg) });
       }
       const heatmap = [];
       for (let i = 27; i >= 0; i--) {
@@ -739,8 +754,8 @@
     if (path === "/api/app/update-event") return jsonRes({ ok: true });
 
     if (path === "/api/app/update-check") {
-      const curVer = url.searchParams.get("current_version") || "5.1.0";
-      const curBuild = Number(url.searchParams.get("current_build") || 20);
+      const curVer = url.searchParams.get("current_version") || "5.2.0";
+      const curBuild = Number(url.searchParams.get("current_build") || 21);
       const channel = url.searchParams.get("channel") || "direct_apk";
       const platform = url.searchParams.get("platform") || "android";
       if (channel === "play_store") {

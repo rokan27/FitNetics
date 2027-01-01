@@ -6,8 +6,8 @@
 
   const TOKEN_KEY = "aurafit_session_token";
   const PREFS_CACHE_KEY = "fitnetics_preferences_v5";
-  const CLIENT_APP_VERSION = "5.1.0";
-  const CLIENT_APP_BUILD = 20;
+  const CLIENT_APP_VERSION = "5.2.0";
+  const CLIENT_APP_BUILD = 21;
 
   const UNIT_GRAMS = {
     g: 1,
@@ -19,6 +19,7 @@
     tsp: 5,
     cup: 200,
     katori: 150,
+    roti: 35,
     glass: 250,
   };
 
@@ -43,10 +44,18 @@
     show_verification_badges: true,
   };
 
+  function localDateIso(d = new Date()) {
+    const dt = d instanceof Date ? d : new Date(d);
+    const y = dt.getFullYear();
+    const m = String(dt.getMonth() + 1).padStart(2, "0");
+    const day = String(dt.getDate()).padStart(2, "0");
+    return `${y}-${m}-${day}`;
+  }
+
   const state = {
     token: localStorage.getItem(TOKEN_KEY) || "",
     user: null,
-    selectedDate: new Date().toISOString().slice(0, 10),
+    selectedDate: localDateIso(),
     rangeDays: 14,
     activeView: "today",
     authMode: "login",
@@ -70,12 +79,11 @@
   };
 
   const VIEW_META = {
-    today: ["Dashboard", "Daily calorie balance, macros, meal diary & global food search"],
-    nutrition: ["Nutrition Breakdown", "Calories, 23 micronutrients, upper limits & barcode scanner"],
-    recipes: ["Recipe Builder", "Create multi-ingredient recipes with live unit & per-serving math"],
-    watch: ["Fitness & Smartwatch", "Wearable telemetry, gym PRs, body measurements & challenges"],
-    report: ["Reports & Grocery", "Deterministic analytics engine & tailored weekly prep plans"],
-    settings: ["Settings", "Appearance, interface toggles, units, profile security & sync"],
+    today: ["Today", ""],
+    food: ["Food", ""],
+    workouts: ["Workouts", ""],
+    progress: ["Progress", ""],
+    settings: ["Settings", ""],
   };
 
   // -------------------------
@@ -92,13 +100,24 @@
   }
 
   let toastTimer = null;
-  function showToast(msg) {
+  let toastUndoHandler = null;
+  function showToast(msg, undoFn = null) {
     const el = $("#toast");
     if (!el) return;
-    el.textContent = msg;
+    const textEl = $("#toast-text");
+    const undoBtn = $("#toast-undo-btn");
+    if (textEl) textEl.textContent = msg;
+    else el.textContent = msg;
+    toastUndoHandler = typeof undoFn === "function" ? undoFn : null;
+    if (undoBtn) {
+      undoBtn.classList.toggle("hidden", !toastUndoHandler);
+    }
     el.classList.remove("hidden");
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => el.classList.add("hidden"), 3200);
+    toastTimer = setTimeout(() => {
+      el.classList.add("hidden");
+      toastUndoHandler = null;
+    }, toastUndoHandler ? 5000 : 3200);
   }
 
   function loadCachedPrefs() {
@@ -120,15 +139,13 @@
     const p = state.prefs;
     localStorage.setItem(PREFS_CACHE_KEY, JSON.stringify(p));
 
-    const palette = ["paper", "cream", "oled", "sage"].includes(p.color_palette) ? p.color_palette : "sage";
-    const effectiveTheme = palette === "oled" ? "dark" : resolveTheme(p.theme_mode);
-    document.documentElement.setAttribute("data-palette", palette);
+    const palette = "sage";
+    const effectiveTheme = resolveTheme(p.theme_mode);
+    document.documentElement.removeAttribute("data-palette");
     document.documentElement.setAttribute("data-theme", effectiveTheme);
 
-    const logoStyle = ["sage", "paper", "cream", "oled"].includes(p.logo_style) ? p.logo_style : "sage";
-    const logoMode = ["auto", "light", "dark"].includes(p.logo_mode) ? p.logo_mode : "auto";
     if (window.FitNeticsLogos) {
-      window.FitNeticsLogos.applyBrandLogos(logoStyle, logoMode, effectiveTheme);
+      window.FitNeticsLogos.applyBrandLogos("sage", effectiveTheme, effectiveTheme);
     }
 
     if (window.AuraFitNative?.setStatusBarTheme) {
@@ -222,7 +239,11 @@
   }
 
   async function api(path, options = {}) {
-    const headers = { "Content-Type": "application/json", ...(options.headers || {}) };
+    const headers = {
+      "Content-Type": "application/json",
+      "X-Client-Date": localDateIso(),
+      ...(options.headers || {}),
+    };
     if (state.token) headers["Authorization"] = `Bearer ${state.token}`;
     if (location.protocol === "file:" && typeof window.auraFitOfflineFetch === "function") {
       return window.auraFitOfflineFetch(path, options, headers);
@@ -293,7 +314,7 @@
       $("#sec-verify-req-btn").classList.toggle("hidden", verified || Boolean(user?.is_guest));
     }
     if ($("#sec-mfa-status")) {
-      $("#sec-mfa-status").textContent = user?.is_guest ? "Available after upgrade" : mfaOn ? "Enabled (TOTP)" : "Disabled";
+      $("#sec-mfa-status").textContent = user?.is_guest ? "Available after upgrade" : mfaOn ? "On (authenticator app)" : "Off";
     }
     if ($("#sec-mfa-toggle-btn")) {
       $("#sec-mfa-toggle-btn").textContent = mfaOn ? "Disable 2FA" : "Setup 2FA";
@@ -334,19 +355,22 @@
     state.avatarData = profile?.avatar_data || "";
     if ($("#sidebar-user-name")) $("#sidebar-user-name").textContent = name;
     applyAvatarToElement($("#sidebar-user-avatar"), name, state.avatarData);
-    applyAvatarToElement($("#hero-avatar"), name, state.avatarData);
-    $("#guest-upgrade-banner")?.classList.toggle("hidden", !user?.is_guest);
-    $("#nav-admin-link")?.classList.toggle("hidden", !user?.is_admin || Boolean(user?.is_guest));
+    applyAvatarToElement($("#topbar-user-avatar"), name, state.avatarData);
+    const guestDismissed = sessionStorage.getItem("fn_guest_banner_dismissed") === "1";
+    $("#guest-upgrade-banner")?.classList.toggle("hidden", !user?.is_guest || guestDismissed);
+    const isAdmin = Boolean(user?.is_admin && !user?.is_guest);
+    $("#nav-admin-link")?.classList.toggle("hidden", !isAdmin);
+    $("#settings-admin-row")?.classList.toggle("hidden", !isAdmin);
     renderSecurityStatus(user);
 
     if ($("#date-picker")) $("#date-picker").value = state.selectedDate;
     loadDashboard();
     loadRecipes();
-    loadNotifications();
-    checkForAppUpdates(false);
 
     if (profile && profile.onboarding_completed === false) {
       openOnboardingModal(profile);
+    } else if (!user?.is_guest) {
+      checkForAppUpdates(false);
     }
   }
 
@@ -389,7 +413,8 @@
         }
         state.token = res.token;
         localStorage.setItem(TOKEN_KEY, res.token);
-        enterApp(res.user, res.profile);
+        const mergedProf = { ...(res.profile || {}), onboarding_completed: res.onboarding_completed ?? res.profile?.onboarding_completed ?? true };
+        enterApp(res.user, mergedProf);
       } catch (err) {
         if (errEl) {
           errEl.textContent = err.message;
@@ -408,12 +433,16 @@
         const res = await api("/api/auth/request-reset", { method: "POST", body: JSON.stringify({ email }) });
         const hintEl = $("#reset-token-hint");
         if (hintEl) {
-          hintEl.textContent = res.reset_token ? `Reset token: ${res.reset_token}` : (res.message || "If registered, check your reset instructions.");
+          hintEl.textContent = res.message || "If an active account exists for that email, password reset instructions have been sent.";
           hintEl.classList.remove("hidden");
         }
-        if (res.reset_token && $("#reset-token-input")) $("#reset-token-input").value = res.reset_token;
-        showToast(res.message || "Reset requested");
+        showToast(res.message || "Reset instructions requested");
       } catch (err) {
+        const hintEl = $("#reset-token-hint");
+        if (hintEl) {
+          hintEl.textContent = err.message || "Password reset is unavailable right now.";
+          hintEl.classList.remove("hidden");
+        }
         showToast(err.message);
       }
     });
@@ -434,8 +463,8 @@
         const res = await api("/api/auth/guest", { method: "POST" });
         state.token = res.token;
         localStorage.setItem(TOKEN_KEY, res.token);
-        enterApp(res.user, res.profile);
-        showToast("Temporary Guest session started");
+        const mergedProf = { ...(res.profile || {}), onboarding_completed: res.onboarding_completed ?? res.profile?.onboarding_completed ?? false };
+        enterApp(res.user, mergedProf);
       } catch (err) {
         showToast(err.message);
       }
@@ -443,6 +472,10 @@
 
     $("#guest-upgrade-open-btn")?.addEventListener("click", () => {
       $("#upgrade-guest-modal")?.classList.remove("hidden");
+    });
+    $("#guest-banner-dismiss-btn")?.addEventListener("click", () => {
+      sessionStorage.setItem("fn_guest_banner_dismissed", "1");
+      $("#guest-upgrade-banner")?.classList.add("hidden");
     });
     $("#upgrade-close-btn")?.addEventListener("click", () => $("#upgrade-guest-modal")?.classList.add("hidden"));
     $("#upgrade-cancel-btn")?.addEventListener("click", () => $("#upgrade-guest-modal")?.classList.add("hidden"));
@@ -488,29 +521,124 @@
     $("#sidebar-backdrop")?.classList.add("hidden");
   }
 
+  function showSettingsMenu() {
+    $("#settings-menu")?.classList.remove("hidden");
+    ["profile", "appearance", "account", "data", "more"].forEach((p) => {
+      $(`#settings-pane-${p}`)?.classList.add("hidden");
+    });
+  }
+
+  function openSettingsPage(page) {
+    $("#settings-menu")?.classList.add("hidden");
+    ["profile", "appearance", "account", "data", "more"].forEach((p) => {
+      $(`#settings-pane-${p}`)?.classList.toggle("hidden", p !== page);
+    });
+    if (page === "account") renderSecurityStatus(state.user);
+    if (page === "data") checkForAppUpdates(false);
+    if (page === "more") {
+      loadChallenges();
+      if (state.dashboard) AuraCharts.renderAllCharts(state.dashboard.timeline || [], state.dashboard.profile);
+    }
+  }
+
+  function pushOverlayState(name) {
+    try {
+      if (history.state?.fnOverlay !== name) {
+        history.pushState({ fnOverlay: name }, "");
+      }
+    } catch {}
+  }
+
+  function closeTopOverlay() {
+    if (!$("#portion-modal")?.classList.contains("hidden")) {
+      $("#portion-modal").classList.add("hidden");
+      return true;
+    }
+    if (!$("#add-food-sheet")?.classList.contains("hidden")) {
+      closeAddFoodSheet(true);
+      return true;
+    }
+    if (!$("#recipe-detail-modal")?.classList.contains("hidden")) {
+      $("#recipe-detail-modal").classList.add("hidden");
+      return true;
+    }
+    if (!$("#wrapped-modal")?.classList.contains("hidden")) {
+      $("#wrapped-modal").classList.add("hidden");
+      return true;
+    }
+    if (!$("#share-card-modal")?.classList.contains("hidden")) {
+      $("#share-card-modal").classList.add("hidden");
+      return true;
+    }
+    return false;
+  }
+  window.FitNeticsCloseTopOverlay = closeTopOverlay;
+
+  function openAddFoodSheet(mealType = "breakfast") {
+    if ($("#meal-type-select")) $("#meal-type-select").value = mealType;
+    const sheet = $("#add-food-sheet");
+    if (!sheet) return;
+    const card = sheet.querySelector(".bottom-sheet-card");
+    if (card) {
+      card.style.transition = "";
+      card.style.transform = "";
+    }
+    sheet.classList.remove("hidden");
+    pushOverlayState("add-food-sheet");
+    const inp = $("#food-search-input");
+    if (inp) {
+      inp.value = "";
+      setTimeout(() => inp.focus(), 60);
+    }
+    if (state.dashboard) renderQuickStrips(state.dashboard);
+    runFoodSearch(false);
+  }
+
+  function closeAddFoodSheet(fromPopState = false) {
+    const sheet = $("#add-food-sheet");
+    if (!sheet || sheet.classList.contains("hidden")) return;
+    sheet.classList.add("hidden");
+    const card = sheet.querySelector(".bottom-sheet-card");
+    if (card) {
+      card.style.transition = "";
+      card.style.transform = "";
+    }
+    $("#barcode-cam-panel")?.classList.add("hidden");
+    $("#custom-food-panel")?.classList.add("hidden");
+    if (typeof stopBarcodeScanner === "function") stopBarcodeScanner();
+    if (!fromPopState && history.state?.fnOverlay === "add-food-sheet") {
+      try { history.back(); } catch {}
+    }
+  }
+
   function switchView(view) {
+    // Support legacy aliases cleanly
+    if (view === "recipes") view = "food";
+    if (view === "watch") view = "workouts";
+    if (view === "nutrition" || view === "report") view = "progress";
     if (!VIEW_META[view]) view = "today";
     state.activeView = view;
     closeMobileDrawer();
     $$(".view-section").forEach((s) => s.classList.toggle("active", s.id === `view-${view}`));
     $$(".nav-item, .mnav-item").forEach((b) => b.classList.toggle("active", b.dataset.view === view));
-    const [title, subtitle] = VIEW_META[view];
+    const [title] = VIEW_META[view];
     if ($("#view-title")) $("#view-title").textContent = title;
-    if ($("#view-subtitle")) $("#view-subtitle").textContent = subtitle;
 
-    if (view === "recipes") {
+    if (view === "food") {
       loadRecipeIngredients($("#recipe-ing-search")?.value.trim() || "");
       loadRecipes();
-    } else if (view === "watch") {
+    } else if (view === "workouts") {
       loadWorkouts();
+    } else if (view === "progress") {
       loadMeasurements();
-      loadChallenges();
-    } else if (view === "report") {
       loadReportHistory();
+      if (state.dashboard) {
+        AuraCharts.renderAllCharts(state.dashboard.timeline || [], state.dashboard.profile);
+        renderNutritionSection(state.dashboard);
+      }
     } else if (view === "settings") {
-      loadLanInfo();
+      showSettingsMenu();
       renderSecurityStatus(state.user);
-      checkForAppUpdates(false);
     }
   }
 
@@ -520,10 +648,20 @@
 
   let fastingTick = null;
 
+  function syncOfflineBanner(forceOffline = false) {
+    const offline = forceOffline || !navigator.onLine;
+    $("#offline-banner")?.classList.toggle("hidden", !offline);
+  }
+
   async function loadDashboard(silent = false) {
     if (!state.token) return;
+    const mealsBox = $("#meal-groups-container");
+    if (!state.dashboard && mealsBox && !silent) {
+      mealsBox.innerHTML = `<div class="stack-sm"><div class="skel-line" style="width:45%"></div><div class="skel-line"></div><div class="skel-line" style="width:70%"></div></div>`;
+    }
     try {
       const data = await api(`/api/dashboard?date=${encodeURIComponent(state.selectedDate)}&range=${state.rangeDays}`);
+      syncOfflineBanner(false);
       state.dashboard = data;
       if (data.profile?.preferences) {
         state.prefs = { ...DEFAULT_PREFS, ...data.profile.preferences };
@@ -531,7 +669,15 @@
       }
       renderDashboard(data);
     } catch (err) {
-      if (!silent) showToast(err.message);
+      if (!navigator.onLine || /failed to fetch|network/i.test(String(err.message || ""))) {
+        syncOfflineBanner(true);
+      }
+      if (!silent && mealsBox) {
+        mealsBox.innerHTML = `<div class="error-retry-box"><span>Could not load today's log. ${escapeHtml(err.message || "")}</span><button type="button" class="btn btn-outline btn-xs" id="dash-retry-btn">Retry</button></div>`;
+        $("#dash-retry-btn")?.addEventListener("click", () => loadDashboard());
+      } else if (!silent) {
+        showToast(err.message);
+      }
     }
   }
 
@@ -555,85 +701,70 @@
     requestAnimationFrame(step);
   }
 
-  function renderDashboard(data) {
+  function paintTodaySummaryOnly(data) {
+    if (!data?.profile) return;
     const p = data.profile;
-    const t = data.totals;
-    const w = data.wearable;
+    const t = data.totals || {};
+    const w = data.wearable || {};
     const burned = w.active_calories || 0;
-    const consumed = t.calories || 0;
+    const consumed = Math.round(t.calories || 0);
     const remaining = p.daily_calories + burned - consumed;
 
-    // Equation & Calorie Ring
-    if ($("#eq-goal")) $("#eq-goal").textContent = p.daily_calories;
-    animateNumericText($("#eq-food"), consumed, (v) => String(v));
-    animateNumericText($("#eq-exercise"), burned, (v) => String(v));
-    if ($("#eq-remaining")) {
-      animateNumericText($("#eq-remaining"), remaining, (v) => `${v} kcal`);
-      $("#eq-remaining").style.color = remaining < 0 ? "var(--danger)" : "var(--accent)";
+    $("#date-today-btn")?.classList.toggle("hidden", state.selectedDate === localDateIso());
+
+    if ($("#today-cal-remaining")) {
+      animateNumericText($("#today-cal-remaining"), Math.abs(remaining), (v) => v.toLocaleString());
+      $("#today-cal-remaining").style.color = remaining < 0 ? "var(--danger)" : "";
     }
-
-    if ($("#cal-card-heading")) {
-      $("#cal-card-heading").textContent = state.prefs.calorie_display === "consumed" ? "Calories Consumed" : "Remaining Calories";
+    if ($("#today-cal-status")) {
+      $("#today-cal-status").textContent = remaining < 0 ? "kcal over target" : "kcal remaining";
     }
-    if ($("#streak-pill")) $("#streak-pill").textContent = `${data.streak_days || 0}-day streak`;
-    animateNumericText($("#cal-consumed"), consumed, (v) => `${v} kcal`);
-    if ($("#cal-burned")) $("#cal-burned").textContent = `+${burned} kcal`;
-    if ($("#cal-target")) $("#cal-target").textContent = `${p.daily_calories} kcal`;
-    AuraCharts.renderCalorieRing($("#calorie-ring"), remaining, p.daily_calories, consumed, burned, state.prefs.calorie_display);
+    animateNumericText($("#today-cal-eaten"), consumed, (v) => v.toLocaleString());
+    if ($("#today-cal-target")) $("#today-cal-target").textContent = p.daily_calories.toLocaleString();
 
-    // Macros (grams vs %)
-    const fmtMacro = (val, target) => {
-      const pct = Math.min(100, Math.round((val / Math.max(1, target)) * 100));
-      if (state.prefs.macro_display_mode === "percent") {
-        return `${pct}% (${val}g)`;
-      }
-      return `${val} / ${target} g`;
-    };
-    if ($("#fiber-label")) $("#fiber-label").textContent = `Fiber: ${t.fiber_g || 0}g · Sugar: ${t.sugar_g || 0}g`;
-    if ($("#macro-p-label")) $("#macro-p-label").textContent = fmtMacro(t.protein_g || 0, p.protein_g);
-    if ($("#macro-p-bar")) $("#macro-p-bar").style.width = `${Math.min(100, Math.round(((t.protein_g || 0) / Math.max(1, p.protein_g)) * 100))}%`;
-    if ($("#macro-c-label")) $("#macro-c-label").textContent = fmtMacro(t.carbs_g || 0, p.carbs_g);
-    if ($("#macro-c-bar")) $("#macro-c-bar").style.width = `${Math.min(100, Math.round(((t.carbs_g || 0) / Math.max(1, p.carbs_g)) * 100))}%`;
-    if ($("#macro-f-label")) $("#macro-f-label").textContent = fmtMacro(t.fat_g || 0, p.fat_g);
-    if ($("#macro-f-bar")) $("#macro-f-bar").style.width = `${Math.min(100, Math.round(((t.fat_g || 0) / Math.max(1, p.fat_g)) * 100))}%`;
+    const pRatio = Math.min(1, Math.max(0, (t.protein_g || 0) / Math.max(1, p.protein_g)));
+    const cRatio = Math.min(1, Math.max(0, (t.carbs_g || 0) / Math.max(1, p.carbs_g)));
+    const fRatio = Math.min(1, Math.max(0, (t.fat_g || 0) / Math.max(1, p.fat_g)));
+    if ($("#macro-p-label")) $("#macro-p-label").textContent = `${Number((t.protein_g || 0).toFixed(1))} / ${p.protein_g} g`;
+    if ($("#macro-p-bar")) $("#macro-p-bar").style.setProperty("--p", String(pRatio));
+    if ($("#macro-c-label")) $("#macro-c-label").textContent = `${Number((t.carbs_g || 0).toFixed(1))} / ${p.carbs_g} g`;
+    if ($("#macro-c-bar")) $("#macro-c-bar").style.setProperty("--p", String(cRatio));
+    if ($("#macro-f-label")) $("#macro-f-label").textContent = `${Number((t.fat_g || 0).toFixed(1))} / ${p.fat_g} g`;
+    if ($("#macro-f-bar")) $("#macro-f-bar").style.setProperty("--p", String(fRatio));
 
-    // Water & Watch Summary
     const waterNow = data.metrics?.water_ml || 0;
     if ($("#water-label")) $("#water-label").textContent = `${fmtVolume(waterNow)} / ${fmtVolume(p.water_ml_target)}`;
-    if ($("#dash-steps")) $("#dash-steps").textContent = (w.steps || 0).toLocaleString();
-    if ($("#dash-hr")) $("#dash-hr").textContent = w.avg_hr ? `${w.avg_hr} bpm` : "-- bpm";
-    if ($("#dash-sleep")) $("#dash-sleep").textContent = `${w.sleep_hours || 0}h`;
-    if ($("#sidebar-user-goal")) $("#sidebar-user-goal").textContent = `${p.daily_calories} kcal · BMI ${p.bmi}`;
+  }
 
-    // DayMark Hero Cards, Vibe Pills & 7-Day Sparkline
-    const firstName = (state.user?.name || "User").split(" ")[0];
-    if ($("#hero-greeting-title")) $("#hero-greeting-title").textContent = `Welcome back, ${firstName}`;
-    if ($("#hero-greeting-meta")) {
-      const alg = p.allergies ? ` · Allergies flagged: ${p.allergies}` : "";
-      $("#hero-greeting-meta").textContent = `${String(p.dietary_preference || "omnivore").replace(/_/g, " ")} plan · ${p.daily_calories} kcal goal · ${remaining >= 0 ? `${remaining} left` : `${Math.abs(remaining)} over`}${alg}`;
-    }
-    if ($("#hero-card-kcal-title")) {
-      const targetVal = state.prefs.calorie_display === "consumed" ? consumed : Math.abs(remaining);
-      const tailTxt = state.prefs.calorie_display === "consumed" ? "kcal eaten" : (remaining >= 0 ? "kcal left" : "kcal over");
-      animateNumericText($("#hero-card-kcal-title"), targetVal, (v) => `${v.toLocaleString()} ${tailTxt}`);
-    }
-    if ($("#hero-card-kcal-sub")) {
-      $("#hero-card-kcal-sub").textContent = `${consumed} logged · ${t.protein_g || 0}g protein · ${(data.foods || []).length} items`;
-    }
-    if ($("#hero-card-watch-title")) {
-      $("#hero-card-watch-title").textContent = `${(w.steps || 0).toLocaleString()} steps · ${fmtVolume(waterNow)}`;
-    }
-    if ($("#hero-card-watch-sub")) {
-      $("#hero-card-watch-sub").textContent = `${burned} kcal burned · ${data.streak_days || 0}-day streak · BMI ${p.bmi}`;
-    }
-    const activeVibe = (data.metrics?.mood || "locked_in").toLowerCase();
-    $$(".vibe-pill").forEach((b) => b.classList.toggle("active", b.dataset.vibe === activeVibe));
+  function recalcLocalTotals() {
+    if (!state.dashboard) return;
+    const foods = state.dashboard.foods || [];
+    const totals = { ...(state.dashboard.totals || {}) };
+    totals.calories = Math.round(foods.reduce((s, f) => s + Number(f.calories || 0), 0));
+    totals.protein_g = Number(foods.reduce((s, f) => s + Number(f.protein_g || 0), 0).toFixed(1));
+    totals.carbs_g = Number(foods.reduce((s, f) => s + Number(f.carbs_g || 0), 0).toFixed(1));
+    totals.fat_g = Number(foods.reduce((s, f) => s + Number(f.fat_g || 0), 0).toFixed(1));
+    totals.fiber_g = Number(foods.reduce((s, f) => s + Number(f.fiber_g || 0), 0).toFixed(1));
+    state.dashboard.totals = totals;
+    paintTodaySummaryOnly(state.dashboard);
+    ["breakfast", "lunch", "dinner", "snack"].forEach((slot) => {
+      const slotKcal = Math.round(foods.filter((f) => f.meal_type === slot).reduce((s, f) => s + Number(f.calories || 0), 0));
+      const hdr = document.querySelector(`[data-slot-kcal="${slot}"]`);
+      if (hdr) hdr.textContent = `${slotKcal} kcal`;
+    });
+  }
 
-    renderTrendSparkline(data);
+  function renderDashboard(data) {
+    const p = data.profile;
+    const t = data.totals || {};
+    const consumed = t.calories || 0;
+    paintTodaySummaryOnly(data);
+    if ($("#streak-pill")) $("#streak-pill").textContent = `${data.streak_days || 0}-day streak`;
+    if ($("#sidebar-user-goal")) $("#sidebar-user-goal").textContent = `${p.daily_calories} kcal`;
 
     state.avatarData = p.avatar_data || "";
-    applyAvatarToElement($("#hero-avatar"), state.user?.name || "User", state.avatarData);
     applyAvatarToElement($("#sidebar-user-avatar"), state.user?.name || "User", state.avatarData);
+    applyAvatarToElement($("#topbar-user-avatar"), state.user?.name || "User", state.avatarData);
 
     // Coach Tip
     const pGap = Math.max(0, Math.round(p.protein_g - (t.protein_g || 0)));
@@ -695,13 +826,176 @@
     fastingTick = setInterval(paint, 30000);
   }
 
+  function buildMealRowHtml(item, animateIn = false) {
+    return `
+      <div class="meal-log-row${animateIn ? " meal-row-enter" : ""}" data-log-row-id="${item.id}">
+        <div style="min-width:0;flex:1;">
+          <strong>${escapeHtml(item.food_name)}</strong>
+          <div class="food-meta num">${escapeHtml(item.serving)} · ${item.calories} kcal · P ${item.protein_g}g · C ${item.carbs_g}g · F ${item.fat_g}g</div>
+        </div>
+        <div class="btn-group">
+          <button type="button" class="btn btn-ghost meal-row-btn" data-edit-log="${item.id}" title="Edit portion" aria-label="Edit portion">Edit</button>
+          <button type="button" class="btn btn-ghost meal-row-btn" data-fav-log="${item.id}" title="Favourite" aria-label="Favourite">${item.is_favorite ? "★" : "☆"}</button>
+          <button type="button" class="btn btn-ghost meal-row-btn" data-del-log="${item.id}" title="Remove" aria-label="Remove">&times;</button>
+        </div>
+      </div>`;
+  }
+
+  function bindMealRowActions(rowEl) {
+    if (!rowEl) return;
+    rowEl.querySelector("[data-edit-log]")?.addEventListener("click", (e) => {
+      const id = Number(e.currentTarget.dataset.editLog);
+      const log = (state.dashboard?.foods || []).find((x) => x.id === id);
+      if (log) openPortionModal(log, log);
+    });
+    rowEl.querySelector("[data-fav-log]")?.addEventListener("click", async (e) => {
+      const btn = e.currentTarget;
+      const id = Number(btn.dataset.favLog);
+      const item = (state.dashboard?.foods || []).find((x) => x.id === id);
+      if (!item) return;
+      const prev = Boolean(item.is_favorite);
+      item.is_favorite = prev ? 0 : 1;
+      btn.textContent = item.is_favorite ? "★" : "☆";
+      try {
+        await api(`/api/food-logs/${id}/favorite`, { method: "POST" });
+      } catch (err) {
+        item.is_favorite = prev ? 1 : 0;
+        btn.textContent = prev ? "★" : "☆";
+        showToast(err.message || "Could not update favourite");
+      }
+    });
+    rowEl.querySelector("[data-del-log]")?.addEventListener("click", async (e) => {
+      const id = Number(e.currentTarget.dataset.delLog);
+      const foods = state.dashboard?.foods || [];
+      const idx = foods.findIndex((x) => x.id === id);
+      if (idx === -1) return;
+      const removed = foods[idx];
+      // Optimistic removal with collapse animation & targeted summary update
+      foods.splice(idx, 1);
+      recalcLocalTotals();
+      rowEl.classList.add("meal-row-exit");
+      setTimeout(() => {
+        const slotWrap = rowEl.parentElement;
+        rowEl.remove();
+        if (slotWrap && !slotWrap.querySelector(".meal-log-row")) {
+          const emptyP = document.createElement("p");
+          emptyP.className = "muted";
+          emptyP.dataset.emptySlot = removed.meal_type;
+          emptyP.textContent = "No food logged yet.";
+          slotWrap.appendChild(emptyP);
+        }
+      }, 220);
+
+      try {
+        await api(`/api/food-logs/${id}`, { method: "DELETE" });
+        showToast(`Removed ${removed.food_name}`, async () => {
+          const { id: _i, user_id: _u, created_at: _c, updated_at: _up, is_favorite: _f, ...payload } = removed;
+          const res = await api("/api/food-logs", { method: "POST", body: JSON.stringify(payload) });
+          if (res?.food_log && state.dashboard) {
+            state.dashboard.foods.push(res.food_log);
+            renderMealsList(state.dashboard.foods);
+            recalcLocalTotals();
+          }
+          showToast(`Restored ${removed.food_name}`);
+        });
+      } catch (err) {
+        // Rollback on failure
+        foods.splice(idx, 0, removed);
+        renderMealsList(foods);
+        recalcLocalTotals();
+        showToast(err.message || "Could not remove item — restored");
+      }
+    });
+  }
+
+  async function quickLogFoodItem(item, mealType) {
+    if (!item) return;
+    const MICRO_KEYS = [
+      "vitamin_a_mcg","vitamin_c_mg","vitamin_d_mcg","vitamin_e_mg","vitamin_k_mcg",
+      "vitamin_b1_mg","vitamin_b2_mg","vitamin_b3_mg","vitamin_b6_mg","vitamin_b9_mcg",
+      "vitamin_b12_mcg","iron_mg","calcium_mg","magnesium_mg","zinc_mg","potassium_mg",
+      "sodium_mg","phosphorus_mg","selenium_mcg","sugar_g","caffeine_mg","cholesterol_mg","saturated_fat_g"
+    ];
+    const targetMeal = mealType || $("#meal-type-select")?.value || "breakfast";
+    const body = {
+      log_date: state.selectedDate,
+      meal_type: targetMeal,
+      food_name: item.food_name || item.name,
+      serving: item.serving || "1 serving",
+      calories: Math.round(Number(item.calories || 0)),
+      protein_g: Number(Number(item.protein_g || 0).toFixed(1)),
+      carbs_g: Number(Number(item.carbs_g || 0).toFixed(1)),
+      fat_g: Number(Number(item.fat_g || 0).toFixed(1)),
+      fiber_g: Number(Number(item.fiber_g || 0).toFixed(1)),
+      source: item.source || "quick",
+    };
+    MICRO_KEYS.forEach((k) => {
+      body[k] = Number(Number(item[k] || 0).toFixed(2));
+    });
+
+    // Optimistic insert (targeted DOM patch, zero flicker/scroll jump)
+    const tempId = -Date.now();
+    const tempItem = { ...body, id: tempId, is_favorite: 0 };
+    if (state.dashboard?.foods) {
+      state.dashboard.foods.push(tempItem);
+      const slotWrap = document.querySelector(`[data-slot-rows="${targetMeal}"]`);
+      if (slotWrap) {
+        slotWrap.querySelector("[data-empty-slot]")?.remove();
+        slotWrap.insertAdjacentHTML("beforeend", buildMealRowHtml(tempItem, true));
+        bindMealRowActions(slotWrap.querySelector(`[data-log-row-id="${tempId}"]`));
+      }
+      recalcLocalTotals();
+    }
+    closeAddFoodSheet();
+
+    try {
+      const res = await api("/api/food-logs", { method: "POST", body: JSON.stringify(body) });
+      const created = res?.food_log;
+      if (created && state.dashboard?.foods) {
+        const ti = state.dashboard.foods.findIndex((x) => x.id === tempId);
+        if (ti !== -1) state.dashboard.foods[ti] = created;
+        const rowEl = document.querySelector(`[data-log-row-id="${tempId}"]`);
+        if (rowEl) {
+          rowEl.dataset.logRowId = String(created.id);
+          rowEl.querySelectorAll("[data-edit-log],[data-fav-log],[data-del-log]").forEach((b) => {
+            if (b.dataset.editLog) b.dataset.editLog = String(created.id);
+            if (b.dataset.favLog) b.dataset.favLog = String(created.id);
+            if (b.dataset.delLog) b.dataset.delLog = String(created.id);
+          });
+        }
+      }
+      showToast(
+        `Logged ${body.food_name}`,
+        created?.id
+          ? async () => {
+              await api(`/api/food-logs/${created.id}`, { method: "DELETE" });
+              if (state.dashboard?.foods) {
+                state.dashboard.foods = state.dashboard.foods.filter((x) => x.id !== created.id);
+                renderMealsList(state.dashboard.foods);
+                recalcLocalTotals();
+              }
+              showToast(`Undid ${body.food_name}`);
+            }
+          : null
+      );
+    } catch (err) {
+      // Rollback optimistic insert on save error
+      if (state.dashboard?.foods) {
+        state.dashboard.foods = state.dashboard.foods.filter((x) => x.id !== tempId);
+        renderMealsList(state.dashboard.foods);
+        recalcLocalTotals();
+      }
+      showToast(err.message || "Could not save meal — rolled back");
+    }
+  }
+
   function renderQuickStrips(data) {
     const recEl = $("#recent-searches-strip");
     if (recEl) {
       const recents = data.recent_searches || [];
       recEl.innerHTML = recents.length
-        ? `<span class="muted" style="align-self:center;font-size:0.75rem;">Recent:</span>` +
-          recents.map((q) => `<button type="button" class="fav-chip" data-recent-q="${escapeHtml(q)}">${escapeHtml(q)}</button>`).join("")
+        ? `<span class="muted" style="align-self:center;font-size:0.75rem;">Recent searches:</span>` +
+          recents.slice(0, 6).map((q) => `<button type="button" class="fav-chip" data-recent-q="${escapeHtml(q)}">${escapeHtml(q)}</button>`).join("")
         : "";
       recEl.querySelectorAll("[data-recent-q]").forEach((btn) => {
         btn.addEventListener("click", () => {
@@ -715,10 +1009,11 @@
     if (favEl) {
       const favs = data.favorites || [];
       favEl.innerHTML = favs.length
-        ? favs.map((f, i) => `<button type="button" class="fav-chip" data-fav-idx="${i}">★ ${escapeHtml(f.food_name)} (${f.calories})</button>`).join("")
+        ? `<span class="muted" style="align-self:center;font-size:0.75rem;">Favourites:</span>` +
+          favs.map((f, i) => `<button type="button" class="fav-chip" data-fav-idx="${i}">★ ${escapeHtml(f.food_name)} (${f.calories})</button>`).join("")
         : "";
       favEl.querySelectorAll("[data-fav-idx]").forEach((btn) => {
-        btn.addEventListener("click", () => openPortionModal(data.favorites[Number(btn.dataset.favIdx)], null));
+        btn.addEventListener("click", () => quickLogFoodItem(data.favorites[Number(btn.dataset.favIdx)]));
       });
     }
 
@@ -727,10 +1022,10 @@
       const freq = data.frequent_foods || [];
       freqEl.innerHTML = freq.length
         ? `<span class="muted" style="align-self:center;font-size:0.75rem;">Frequent:</span>` +
-          freq.slice(0, 5).map((f, i) => `<button type="button" class="fav-chip" data-freq-idx="${i}">+ ${escapeHtml(f.food_name)} (${f.calories})</button>`).join("")
+          freq.slice(0, 6).map((f, i) => `<button type="button" class="fav-chip" data-freq-idx="${i}">+ ${escapeHtml(f.food_name)} (${f.calories})</button>`).join("")
         : "";
       freqEl.querySelectorAll("[data-freq-idx]").forEach((btn) => {
-        btn.addEventListener("click", () => openPortionModal(data.frequent_foods[Number(btn.dataset.freqIdx)], null));
+        btn.addEventListener("click", () => quickLogFoodItem(data.frequent_foods[Number(btn.dataset.freqIdx)]));
       });
     }
   }
@@ -753,58 +1048,24 @@
         return `
           <div class="meal-slot-card">
             <div class="meal-slot-head">
-              <strong>${slot.title} <span class="muted num">(${kcalSum} kcal)</span></strong>
+              <strong>${slot.title} <span class="muted num" data-slot-kcal="${slot.id}">${kcalSum} kcal</span></strong>
               <button type="button" class="btn btn-ghost btn-xs" data-focus-meal="${slot.id}">+ Add</button>
             </div>
-            ${
-              items.length
-                ? items
-                    .map(
-                      (item) => `
-                  <div class="meal-log-row">
-                    <div style="min-width:0;">
-                      <strong>${escapeHtml(item.food_name)}</strong>
-                      <div class="food-meta num">${escapeHtml(item.serving)} · ${item.calories} kcal · P ${item.protein_g}g · C ${item.carbs_g}g · F ${item.fat_g}g · Fib ${item.fiber_g || 0}g</div>
-                    </div>
-                    <div class="btn-group">
-                      <button type="button" class="btn btn-ghost btn-xs" data-edit-log="${item.id}" title="Adjust portion">Edit</button>
-                      <button type="button" class="btn btn-ghost btn-xs" data-fav-log="${item.id}" title="Toggle favorite">${item.is_favorite ? "★" : "☆"}</button>
-                      <button type="button" class="btn btn-ghost btn-xs" data-del-log="${item.id}" title="Remove">&times;</button>
-                    </div>
-                  </div>`
-                    )
-                    .join("")
-                : `<p class="muted" style="font-size:0.8rem;">No ${slot.title.toLowerCase()} logged yet.</p>`
-            }
+            <div data-slot-rows="${slot.id}">
+              ${
+                items.length
+                  ? items.map((item) => buildMealRowHtml(item, false)).join("")
+                  : `<p class="muted" data-empty-slot="${slot.id}">No food logged yet.</p>`
+              }
+            </div>
           </div>`;
       })
       .join("");
 
     container.querySelectorAll("[data-focus-meal]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        if ($("#meal-type-select")) $("#meal-type-select").value = btn.dataset.focusMeal;
-        $("#food-search-input")?.focus();
-      });
+      btn.addEventListener("click", () => openAddFoodSheet(btn.dataset.focusMeal));
     });
-    container.querySelectorAll("[data-edit-log]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        const log = foods.find((x) => x.id === Number(btn.dataset.editLog));
-        if (log) openPortionModal(log, log);
-      });
-    });
-    container.querySelectorAll("[data-fav-log]").forEach((btn) => {
-      btn.addEventListener("click", async () => {
-        await api(`/api/food-logs/${btn.dataset.favLog}/favorite`, { method: "POST" });
-        loadDashboard(true);
-      });
-    });
-    container.querySelectorAll("[data-del-log]").forEach((btn) => {
-      btn.addEventListener("click", async () => {
-        await api(`/api/food-logs/${btn.dataset.delLog}`, { method: "DELETE" });
-        showToast("Meal item removed");
-        loadDashboard();
-      });
-    });
+    container.querySelectorAll(".meal-log-row").forEach((row) => bindMealRowActions(row));
   }
 
   // -------------------------
@@ -895,21 +1156,21 @@
         .map((item, idx) => {
           const verType = item.verification === "usda_reference" ? "ver-usda" : item.verification === "external_off" ? "ver-off" : "ver-verified";
           const verBadge = state.prefs.show_verification_badges
-            ? `<span class="ver-badge ${verType}">${escapeHtml(item.verification_label || (item.verified ? "Verified Curated" : "Open Food Facts"))}</span>`
+            ? `<span class="ver-badge ${verType}">${escapeHtml(item.verification_label || (item.verified ? "Standard" : "Open Food Facts"))}</span>`
             : "";
           const algList = Array.isArray(item.allergen_warnings) && item.allergen_warnings.length
             ? `<span class="allergy-badge">Allergen: ${escapeHtml(item.allergen_warnings.join(", "))}</span>`
             : "";
           return `
             <div class="food-result-item">
-              <div style="min-width:0;">
+              <div style="min-width:0;cursor:pointer;flex:1;" data-portion-food-idx="${idx}">
                 <div class="food-title-row">
                   <strong>${escapeHtml(item.name)}</strong>
                   ${verBadge}
                   ${algList}
                 </div>
                 <div class="food-meta num">
-                  ${escapeHtml(item.serving)} · <strong>${item.calories} kcal</strong> · P ${item.protein_g}g · C ${item.carbs_g}g · F ${item.fat_g}g · Fib ${item.fiber_g || 0}g · Sug ${item.sugar_g || 0}g
+                  ${escapeHtml(item.serving)} · <strong>${item.calories} kcal</strong> · P ${item.protein_g}g · C ${item.carbs_g}g · F ${item.fat_g}g
                 </div>
               </div>
               <button type="button" class="btn btn-primary btn-xs" data-log-food-idx="${idx}">+ Log</button>
@@ -917,10 +1178,17 @@
         })
         .join("");
 
-      resultsEl.querySelectorAll("[data-log-food-idx]").forEach((btn) => {
-        btn.addEventListener("click", () => {
-          const item = state.foodResults[Number(btn.dataset.logFoodIdx)];
+      resultsEl.querySelectorAll("[data-portion-food-idx]").forEach((el) => {
+        el.addEventListener("click", () => {
+          const item = state.foodResults[Number(el.dataset.portionFoodIdx)];
           if (item) openPortionModal(item, null);
+        });
+      });
+      resultsEl.querySelectorAll("[data-log-food-idx]").forEach((btn) => {
+        btn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          const item = state.foodResults[Number(btn.dataset.logFoodIdx)];
+          if (item) quickLogFoodItem(item);
         });
       });
 
@@ -945,6 +1213,46 @@
     return m ? Number(m[1]) : 100;
   }
 
+  function detectDefaultPortion(item, baseG) {
+    const hay = `${item.food_name || item.name || ""} ${item.serving || ""}`.toLowerCase();
+    if (/\b(roti|chapati|phulka|paratha|naan|bhakri|thepla)\b/.test(hay)) {
+      return {
+        unit: "roti",
+        amount: 1,
+        presets: [["1 roti", 1, "roti"], ["2 roti", 2, "roti"], ["3 roti", 3, "roti"], ["4 roti", 4, "roti"], ["100 g", 100, "g"]],
+      };
+    }
+    if (/\b(milk|lassi|chaas|buttermilk|chai|tea|coffee|juice|shake|smoothie|water|soup|nimbu|sharbat)\b/.test(hay)) {
+      return {
+        unit: "glass",
+        amount: 1,
+        presets: [["1 glass (250 ml)", 1, "glass"], ["200 ml", 200, "ml"], ["300 ml", 300, "ml"], ["500 ml", 500, "ml"], ["1 L", 1, "l"]],
+      };
+    }
+    if (/\b(dal|daal|sabzi|sabji|curry|rajma|chole|chana|kadhi|sambar|khichdi|poha|upma|raita|curd|dahi|gravy|kheer|halwa|paneer bhurji|bharta)\b/.test(hay)) {
+      return {
+        unit: "katori",
+        amount: 1,
+        presets: [["0.5 katori", 0.5, "katori"], ["1 katori", 1, "katori"], ["1.5 katori", 1.5, "katori"], ["2 katori", 2, "katori"], ["100 g", 100, "g"]],
+      };
+    }
+    if (/\b(egg|eggs|idli|dosa|vada|samosa|dhokla|apple|banana|orange|cookie|biscuit|bread|slice|ladoo|laddu|barfi|momo|momos|cutlet|tikki|pakora|kachori|puff)\b/.test(hay)) {
+      return {
+        unit: "piece",
+        amount: 1,
+        presets: [["1 piece", 1, "piece"], ["2 pieces", 2, "piece"], ["3 pieces", 3, "piece"], ["4 pieces", 4, "piece"], ["100 g", 100, "g"]],
+      };
+    }
+    const isLiquid = /\bml\b|\bl\b|oil|ghee|syrup/i.test(hay);
+    return {
+      unit: isLiquid ? "ml" : "g",
+      amount: baseG,
+      presets: isLiquid
+        ? [["10 ml", 10, "ml"], ["1 tbsp", 1, "tbsp"], ["100 ml", 100, "ml"], ["200 ml", 200, "ml"], ["1 glass", 1, "glass"]]
+        : [["50 g", 50, "g"], ["100 g", 100, "g"], ["150 g", 150, "g"], ["1 katori", 1, "katori"], ["1 serving", 1, "serving"]],
+    };
+  }
+
   function openPortionModal(item, existingLog = null) {
     state.portionItem = item;
     state.portionLogId = existingLog ? existingLog.id : null;
@@ -954,19 +1262,16 @@
     if ($("#portion-base-info")) $("#portion-base-info").textContent = `Reference: ${item.serving || `${baseG}g`} (${item.calories} kcal)`;
     if ($("#portion-meal-select")) $("#portion-meal-select").value = existingLog?.meal_type || item.meal_type || $("#meal-type-select")?.value || "lunch";
 
-    const isLiquid = /ml|milk|lassi|chaas|coffee|tea|chai|juice|water|soup|shake/i.test(`${title} ${item.serving || ""}`);
+    const def = detectDefaultPortion(item, baseG);
     if ($("#portion-unit-select")) {
-      $("#portion-unit-select").value = existingLog ? "serving" : (isLiquid ? "ml" : "g");
+      $("#portion-unit-select").value = existingLog ? "serving" : def.unit;
     }
     if ($("#portion-amount-input")) {
-      $("#portion-amount-input").value = existingLog ? "1" : String(baseG);
+      $("#portion-amount-input").value = existingLog ? "1" : String(def.amount);
     }
 
-    const presets = isLiquid
-      ? [["100ml", 100, "ml"], ["200ml", 200, "ml"], ["250ml Glass", 250, "ml"], ["500ml", 500, "ml"], ["1 L", 1, "l"]]
-      : [["50g", 50, "g"], ["100g", 100, "g"], ["150g", 150, "g"], ["200g", 200, "g"], ["1 Serving", 1, "serving"], ["2 Servings", 2, "serving"]];
     if ($("#portion-presets")) {
-      $("#portion-presets").innerHTML = presets
+      $("#portion-presets").innerHTML = def.presets
         .map(([lbl, amt, u]) => `<button type="button" class="region-pill" data-p-amt="${amt}" data-p-unit="${u}">${lbl}</button>`)
         .join("");
       $("#portion-presets").querySelectorAll("[data-p-amt]").forEach((b) => {
@@ -977,7 +1282,7 @@
         });
       });
     }
-    if ($("#portion-confirm-btn")) $("#portion-confirm-btn").textContent = existingLog ? "Update Entry" : "Add to Diary";
+    if ($("#portion-confirm-btn")) $("#portion-confirm-btn").textContent = existingLog ? "Update Entry" : "Log Food";
     refreshPortionPreview();
     $("#portion-modal")?.classList.remove("hidden");
   }
@@ -989,12 +1294,16 @@
     const unit = $("#portion-unit-select")?.value || "serving";
     const baseG = detectFoodBaseGrams(item);
     let scale = 1;
-    if (unit === "serving") {
+    if (unit === "serving" || unit === "piece") {
       scale = amt;
     } else if (UNIT_GRAMS[unit]) {
       scale = (amt * UNIT_GRAMS[unit]) / Math.max(1, baseG);
     }
-    const label = unit === "serving" ? `${amt} serving${amt === 1 ? "" : "s"}` : `${amt} ${unit}`;
+    const label = unit === "serving"
+      ? `${amt} serving${amt === 1 ? "" : "s"}`
+      : unit === "piece"
+        ? `${amt} piece${amt === 1 ? "" : "s"}`
+        : `${amt} ${unit}`;
     return { scale, label };
   }
 
@@ -1054,8 +1363,19 @@
         MICRO_KEYS.forEach((k) => {
           body[k] = Number((Number(item[k] || 0) * scale).toFixed(2));
         });
-        await api("/api/food-logs", { method: "POST", body: JSON.stringify(body) });
-        showToast(`Logged ${body.food_name} (${label})`);
+        const createdRes = await api("/api/food-logs", { method: "POST", body: JSON.stringify(body) });
+        const createdId = createdRes?.food_log?.id;
+        closeAddFoodSheet();
+        showToast(
+          `Logged ${body.food_name} (${label})`,
+          createdId
+            ? async () => {
+                await api(`/api/food-logs/${createdId}`, { method: "DELETE" });
+                loadDashboard(true);
+                showToast(`Undid ${body.food_name}`);
+              }
+            : null
+        );
       }
       $("#portion-modal")?.classList.add("hidden");
       loadDashboard();
@@ -1704,7 +2024,7 @@
           return `
             <div class="recipe-card">
               <div class="recipe-card-top">
-                ${r.image_data ? `<img src="${r.image_data}" class="recipe-thumb" alt="${escapeHtml(r.recipe_name)}" />` : ""}
+                ${r.image_data ? `<img src="${escapeHtml(r.image_data)}" class="recipe-thumb" alt="${escapeHtml(r.recipe_name)}" />` : ""}
                 <div style="flex:1;min-width:0;">
                   <div class="card-head" style="margin-bottom:0.25rem;">
                     <strong>${escapeHtml(r.recipe_name)}</strong>
@@ -1815,7 +2135,7 @@
       if ($("#gym-prs-grid")) {
         $("#gym-prs-grid").innerHTML = prs.length
           ? prs.map((p) => `<div class="pr-card"><div class="card-head" style="margin-bottom:0.2rem;"><strong>${escapeHtml(p.exercise_name)}</strong><span class="streak-pill num">${fmtWeight(p.max_weight_kg)}</span></div><div class="muted num">Est 1RM: ${fmtWeight(p.best_1rm_kg)} · Best Vol: ${Math.round(p.best_volume_kg)} kg</div></div>`).join("")
-          : emptyStateHtml("No PRs recorded yet", "Log gym exercises on the left to calculate 1RM and records.");
+          : emptyStateHtml("No records yet", "Log an exercise above to see personal records.");
       }
       const dayVol = (res.day_logs || []).reduce((a, b) => a + (b.volume_kg || 0), 0);
       if ($("#gym-day-volume")) $("#gym-day-volume").textContent = `${Math.round(dayVol).toLocaleString()} kg (${state.selectedDate})`;
@@ -1845,7 +2165,7 @@
              <div class="kpi-tile"><span class="muted">Body Fat</span><strong class="num accent">${lat.body_fat_pct ?? "--"}%</strong></div>
              <div class="kpi-tile"><span class="muted">Chest</span><strong class="num">${conv(lat.chest_cm)} ${u}</strong></div>
              <div class="kpi-tile"><span class="muted">Arms</span><strong class="num">${conv(lat.arms_cm)} ${u}</strong></div>`
-          : emptyStateHtml("No measurements logged", "Save waist, neck & chest measurements on the left.");
+          : emptyStateHtml("No measurements logged", "Add measurements above to track changes.");
       }
       if ($("#bm-history-list")) {
         const list = res.measurements || [];
@@ -2287,7 +2607,7 @@
     const daysLogged = tl.filter((x) => (x.calories_in || 0) > 0).length;
     const avgCal = daysLogged ? Math.round(tl.reduce((s, x) => s + (x.calories_in || 0), 0) / daysLogged) : 0;
     const totSteps = tl.reduce((s, x) => s + (x.steps || 0), 0);
-    const topFood = (d.frequent_foods || [])[0]?.food_name || (d.foods || [])[0]?.food_name || "Curated Balanced Meals";
+    const topFood = (d.frequent_foods || [])[0]?.food_name || (d.foods || [])[0]?.food_name || "Log a few meals to see your top food";
     const p = d.profile || {};
     return [
       { eyebrow: "7-Day Energy Consistency", big: `${daysLogged} / 7 Days`, body: `You averaged ${avgCal.toLocaleString()} kcal on tracked days against a ${p.daily_calories || 2200} kcal target, maintaining a ${d.streak_days || 0}-day streak.` },
@@ -2537,14 +2857,130 @@
       loadDashboard();
     });
     const shiftDate = (delta) => {
-      const d = new Date(state.selectedDate + "T00:00:00");
-      d.setDate(d.getDate() + delta);
-      state.selectedDate = d.toISOString().slice(0, 10);
+      const [y, m, day] = state.selectedDate.split("-").map(Number);
+      const d = new Date(y, (m || 1) - 1, (day || 1) + delta);
+      state.selectedDate = localDateIso(d);
       if ($("#date-picker")) $("#date-picker").value = state.selectedDate;
       loadDashboard();
     };
     $("#date-prev-btn")?.addEventListener("click", () => shiftDate(-1));
     $("#date-next-btn")?.addEventListener("click", () => shiftDate(1));
+    $("#date-today-btn")?.addEventListener("click", () => {
+      state.selectedDate = localDateIso();
+      if ($("#date-picker")) $("#date-picker").value = state.selectedDate;
+      loadDashboard();
+    });
+
+    // Toast Undo button
+    $("#toast-undo-btn")?.addEventListener("click", async () => {
+      const fn = toastUndoHandler;
+      toastUndoHandler = null;
+      $("#toast")?.classList.add("hidden");
+      clearTimeout(toastTimer);
+      if (fn) {
+        try { await fn(); } catch (err) { showToast(err.message); }
+      }
+    });
+
+    // Add Food Bottom Sheet
+    $("#add-food-close-btn")?.addEventListener("click", closeAddFoodSheet);
+    $("#add-food-sheet")?.addEventListener("click", (e) => {
+      if (e.target === $("#add-food-sheet")) closeAddFoodSheet();
+    });
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") closeTopOverlay();
+    });
+    window.addEventListener("popstate", () => {
+      closeTopOverlay();
+    });
+    window.addEventListener("online", () => syncOfflineBanner(false));
+    window.addEventListener("offline", () => syncOfflineBanner(true));
+    syncOfflineBanner();
+
+    // Pointer swipe-down gesture to dismiss Add Food bottom sheet
+    (() => {
+      const handle = $("#sheet-drag-handle");
+      const card = $("#add-food-sheet .bottom-sheet-card");
+      if (!handle || !card) return;
+      let startY = null;
+      let deltaY = 0;
+      handle.addEventListener("pointerdown", (e) => {
+        startY = e.clientY;
+        deltaY = 0;
+        card.style.transition = "none";
+        handle.setPointerCapture?.(e.pointerId);
+      });
+      handle.addEventListener("pointermove", (e) => {
+        if (startY === null) return;
+        deltaY = Math.max(0, e.clientY - startY);
+        card.style.transform = `translateY(${deltaY}px)`;
+      });
+      const finishDrag = () => {
+        if (startY === null) return;
+        startY = null;
+        if (deltaY > 95) {
+          card.style.transition = "transform 180ms ease-out";
+          card.style.transform = "translateY(100%)";
+          setTimeout(() => closeAddFoodSheet(), 170);
+        } else {
+          card.style.transition = "transform 180ms cubic-bezier(0.22, 1, 0.36, 1)";
+          card.style.transform = "translateY(0)";
+        }
+        deltaY = 0;
+      };
+      handle.addEventListener("pointerup", finishDrag);
+      handle.addEventListener("pointercancel", finishDrag);
+    })();
+
+    // Food view subtabs (Saved Recipes vs Build Recipe)
+    $$("[data-food-subtab]").forEach((b) => {
+      b.addEventListener("click", () => {
+        const sub = b.dataset.foodSubtab;
+        $$("[data-food-subtab]").forEach((x) => x.classList.toggle("active", x === b));
+        ["saved", "build"].forEach((k) => $(`#food-pane-${k}`)?.classList.toggle("hidden", k !== sub));
+        if (sub === "build") loadRecipeIngredients($("#recipe-ing-search")?.value.trim() || "");
+      });
+    });
+    $("#food-open-builder-btn")?.addEventListener("click", () => {
+      document.querySelector('[data-food-subtab="build"]')?.click();
+    });
+
+    // Progress subtabs (Weight, Calories, Nutrients, Reports)
+    $$("[data-prog-subtab]").forEach((b) => {
+      b.addEventListener("click", () => {
+        const sub = b.dataset.progSubtab;
+        $$("[data-prog-subtab]").forEach((x) => x.classList.toggle("active", x === b));
+        ["weight", "calories", "nutrients", "reports"].forEach((k) => $(`#prog-pane-${k}`)?.classList.toggle("hidden", k !== sub));
+        if (state.dashboard) {
+          AuraCharts.renderAllCharts(state.dashboard.timeline || [], state.dashboard.profile);
+          if (sub === "nutrients") renderNutritionSection(state.dashboard);
+        }
+        if (sub === "reports") loadReportHistory();
+        if (sub === "weight") loadMeasurements();
+      });
+    });
+
+    // Quick daily weigh-in form inside Progress -> Weight
+    $("#quick-weight-form")?.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const wVal = Number($("#quick-weight-input")?.value || 0);
+      if (!wVal || wVal < 20 || wVal > 350) return showToast("Enter a valid weight");
+      await api("/api/metrics", {
+        method: "PUT",
+        body: JSON.stringify({ log_date: state.selectedDate, weight_kg: wVal }),
+      });
+      if ($("#quick-weight-input")) $("#quick-weight-input").value = "";
+      showToast(`Saved weight: ${wVal} kg`);
+      loadDashboard(true);
+    });
+
+    // Settings grouped menu sub-page navigation
+    $$("[data-settings-page]").forEach((btn) => {
+      btn.addEventListener("click", () => openSettingsPage(btn.dataset.settingsPage));
+    });
+    $$("[data-settings-back]").forEach((btn) => {
+      btn.addEventListener("click", showSettingsMenu);
+    });
 
     $("#copy-yesterday-btn")?.addEventListener("click", async () => {
       const r = await api("/api/food-logs/copy-yesterday", { method: "POST", body: JSON.stringify({ log_date: state.selectedDate }) });
@@ -2578,22 +3014,37 @@
       if (!e.target.closest(".search-input-wrap")) $("#search-suggestions-box")?.classList.add("hidden");
     });
 
-    // Water & Fasting
+    // Water (optimistic update + rollback on error)
     $$("[data-water-add]").forEach((b) => {
       b.addEventListener("click", async () => {
-        const lbl = $("#water-label");
-        if (lbl) {
-          lbl.classList.remove("pulse-bump");
-          void lbl.offsetWidth;
-          lbl.classList.add("pulse-bump");
+        const addMl = Number(b.dataset.waterAdd);
+        if (!state.dashboard) return;
+        if (!state.dashboard.metrics) state.dashboard.metrics = { water_ml: 0 };
+        const prev = Number(state.dashboard.metrics.water_ml || 0);
+        state.dashboard.metrics.water_ml = Math.max(0, prev + addMl);
+        paintTodaySummaryOnly(state.dashboard);
+        try {
+          await api("/api/metrics", { method: "PUT", body: JSON.stringify({ log_date: state.selectedDate, add_water_ml: addMl }) });
+        } catch (err) {
+          state.dashboard.metrics.water_ml = prev;
+          paintTodaySummaryOnly(state.dashboard);
+          showToast(err.message || "Could not update water");
         }
-        await api("/api/metrics", { method: "PUT", body: JSON.stringify({ log_date: state.selectedDate, add_water_ml: Number(b.dataset.waterAdd) }) });
-        loadDashboard(true);
       });
     });
     $("[data-water-reset]")?.addEventListener("click", async () => {
-      await api("/api/metrics", { method: "PUT", body: JSON.stringify({ log_date: state.selectedDate, water_ml: 0 }) });
-      loadDashboard(true);
+      if (!state.dashboard) return;
+      if (!state.dashboard.metrics) state.dashboard.metrics = { water_ml: 0 };
+      const prev = Number(state.dashboard.metrics.water_ml || 0);
+      state.dashboard.metrics.water_ml = 0;
+      paintTodaySummaryOnly(state.dashboard);
+      try {
+        await api("/api/metrics", { method: "PUT", body: JSON.stringify({ log_date: state.selectedDate, water_ml: 0 }) });
+      } catch (err) {
+        state.dashboard.metrics.water_ml = prev;
+        paintTodaySummaryOnly(state.dashboard);
+        showToast(err.message || "Could not reset water");
+      }
     });
     $("#fasting-toggle-btn")?.addEventListener("click", async () => {
       const active = Boolean(state.dashboard?.profile?.fasting_start_iso);
@@ -2634,7 +3085,7 @@
       const food_name = $("#custom-name")?.value.trim();
       const calories = Number($("#custom-kcal")?.value || 0);
       if (!food_name) return showToast("Enter a food name");
-      await api("/api/food-logs", {
+      const createdRes = await api("/api/food-logs", {
         method: "POST",
         body: JSON.stringify({
           log_date: state.selectedDate,
@@ -2659,9 +3110,19 @@
           source: "user_custom",
         }),
       });
-      $("#custom-food-panel")?.classList.add("hidden");
-      showToast(`Added ${food_name}`);
-      loadDashboard();
+      const createdId = createdRes?.food_log?.id;
+      closeAddFoodSheet();
+      loadDashboard(true);
+      showToast(
+        `Added ${food_name}`,
+        createdId
+          ? async () => {
+              await api(`/api/food-logs/${createdId}`, { method: "DELETE" });
+              loadDashboard(true);
+              showToast(`Undid ${food_name}`);
+            }
+          : null
+      );
     });
 
     // Barcode Scanner
@@ -2807,11 +3268,6 @@
       });
     });
     $("#ble-connect-btn")?.addEventListener("click", pairBleHeartRateWatch);
-    $("#simulate-watch-btn")?.addEventListener("click", async () => {
-      await api("/api/wearable/simulate", { method: "POST", body: JSON.stringify({ log_date: state.selectedDate }) });
-      showToast("Smartwatch synced");
-      loadDashboard();
-    });
     $("#manual-watch-form")?.addEventListener("submit", async (e) => {
       e.preventDefault();
       await api("/api/wearable", {
@@ -2826,7 +3282,7 @@
           workout_type: $("#w-type")?.value || "Walking",
         }),
       });
-      showToast("Watch telemetry saved");
+      showToast("Activity saved");
       loadDashboard();
     });
     $("#watch-import-btn")?.addEventListener("click", async () => {
@@ -2955,13 +3411,6 @@
       }
       showToast("Search history cleared");
     });
-    $("#test-reminder-btn")?.addEventListener("click", () => {
-      if ("Notification" in window && Notification.permission === "granted") {
-        new Notification("FitNetics Reminder", { body: "Check your hydration & protein balance!" });
-      } else {
-        showToast("Reminder triggered — allow browser notifications for OS alerts.");
-      }
-    });
 
     $("#profile-form")?.addEventListener("submit", (e) => {
       e.preventDefault();
@@ -3049,9 +3498,10 @@
       try {
         const res = await api("/api/auth/verify-email/request", { method: "POST" });
         $("#sec-verify-box")?.classList.remove("hidden");
-        if ($("#sec-verify-hint")) $("#sec-verify-hint").textContent = res.verification_token ? `Token: ${res.verification_token}` : res.message;
-        if (res.verification_token && $("#sec-verify-tok-input")) $("#sec-verify-tok-input").value = res.verification_token;
+        if ($("#sec-verify-hint")) $("#sec-verify-hint").textContent = res.message || "Verification instructions sent to your email.";
       } catch (err) {
+        $("#sec-verify-box")?.classList.remove("hidden");
+        if ($("#sec-verify-hint")) $("#sec-verify-hint").textContent = err.message || "Email verification is unavailable right now.";
         showToast(err.message);
       }
     });
@@ -3126,9 +3576,18 @@
     ["#ob-activity", "#ob-age", "#ob-gender", "#ob-height", "#ob-weight"].forEach((s) => $(s)?.addEventListener("input", updateOnboardingPreview));
     $("#ob-next-btn")?.addEventListener("click", () => { if (obStep < 3) { obStep += 1; renderOnboardingStep(); } });
     $("#ob-back-btn")?.addEventListener("click", () => { if (obStep > 1) { obStep -= 1; renderOnboardingStep(); } });
+    const defaultMealForNow = () => {
+      const hr = new Date().getHours();
+      if (hr < 11) return "breakfast";
+      if (hr < 16) return "lunch";
+      if (hr < 20) return "snack";
+      return "dinner";
+    };
     $("#ob-skip-btn")?.addEventListener("click", async () => {
       await api("/api/profile", { method: "PUT", body: JSON.stringify({ recalculate: false, onboarding_completed: true }) });
       $("#onboarding-modal")?.classList.add("hidden");
+      switchView("today");
+      openAddFoodSheet(defaultMealForNow());
     });
     $("#ob-finish-btn")?.addEventListener("click", async () => {
       await api("/api/profile", {
@@ -3150,8 +3609,9 @@
         }),
       });
       $("#onboarding-modal")?.classList.add("hidden");
-      showToast("Plan saved");
-      loadDashboard();
+      await loadDashboard(true);
+      switchView("today");
+      openAddFoodSheet(defaultMealForNow());
     });
     $("#rerun-onboarding-btn")?.addEventListener("click", () => openOnboardingModal(state.dashboard?.profile));
 

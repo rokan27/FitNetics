@@ -77,9 +77,6 @@ window.FitNeticsLogos = (() => {
 
     document.querySelectorAll(".brand-mark").forEach((el) => {
       el.innerHTML = svg;
-      el.classList.remove("logo-pop");
-      void el.offsetWidth;
-      el.classList.add("logo-pop");
     });
 
     document.querySelectorAll("[data-logo-thumb]").forEach((el) => {

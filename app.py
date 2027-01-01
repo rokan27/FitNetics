@@ -10,12 +10,14 @@ import os
 import random
 import re
 import secrets
+import smtplib
 import socket
 import time
 from collections import defaultdict, deque
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta, timezone
 from difflib import SequenceMatcher
+from email.message import EmailMessage
 from functools import wraps
 from pathlib import Path
 from typing import Any, Callable
@@ -53,12 +55,73 @@ app.config["JSON_SORT_KEYS"] = False
 app.config["SEND_FILE_MAX_AGE_DEFAULT"] = 0
 app.config["MAX_CONTENT_LENGTH"] = 8 * 1024 * 1024  # 8 MB cap
 
+DEFAULT_SECRET_PLACEHOLDER = "change-this-secret-in-production"
+
+
+def is_production_env() -> bool:
+    """Return True when running in an explicit production environment."""
+    env_val = (
+        os.environ.get("AURAFIT_ENV")
+        or os.environ.get("FLASK_ENV")
+        or os.environ.get("APP_ENV")
+        or ""
+    ).strip().lower()
+    prod_flag = os.environ.get("AURAFIT_PRODUCTION", "").strip().lower()
+    return env_val in ("prod", "production") or prod_flag in ("1", "true", "yes")
+
+
+def configure_app_secret(flask_app: Flask) -> str:
+    """Configure Flask SECRET_KEY and fail at startup in production if AURAFIT_SECRET is unsafe."""
+    raw_secret = os.environ.get("AURAFIT_SECRET", "").strip()
+    if is_production_env():
+        if not raw_secret or raw_secret == DEFAULT_SECRET_PLACEHOLDER or len(raw_secret) < 16:
+            raise RuntimeError(
+                "AURAFIT_SECRET must be configured with a non-default secret (>= 16 chars) in production."
+            )
+    if not raw_secret or raw_secret == DEFAULT_SECRET_PLACEHOLDER:
+        raw_secret = secrets.token_hex(32)
+    flask_app.config["SECRET_KEY"] = raw_secret
+    return raw_secret
+
+
+configure_app_secret(app)
+
+
+def is_smtp_configured() -> bool:
+    """Check whether outbound SMTP configuration is present."""
+    return bool(os.environ.get("SMTP_HOST", "").strip())
+
+
+def send_transactional_email(to_email: str, subject: str, body_text: str) -> None:
+    """Send plain-text account security email via configured SMTP server."""
+    host = os.environ.get("SMTP_HOST", "").strip()
+    if not host:
+        raise RuntimeError("SMTP delivery is not configured")
+    port = int(os.environ.get("SMTP_PORT", "587") or 587)
+    user = os.environ.get("SMTP_USER", "").strip()
+    password = os.environ.get("SMTP_PASS", "").strip()
+    from_addr = os.environ.get("SMTP_FROM", "").strip() or user or "no-reply@fitnetics.local"
+    use_tls = os.environ.get("SMTP_USE_TLS", "true").strip().lower() not in ("0", "false", "no")
+
+    msg = EmailMessage()
+    msg["Subject"] = subject
+    msg["From"] = from_addr
+    msg["To"] = to_email
+    msg.set_content(body_text)
+
+    with smtplib.SMTP(host, port, timeout=10) as smtp:
+        if use_tls:
+            smtp.starttls()
+        if user and password:
+            smtp.login(user, password)
+        smtp.send_message(msg)
+
 _AUTH_RATE_BUCKETS: dict[str, deque[float]] = defaultdict(deque)
 AUTH_RATE_WINDOW_SEC = 300
 AUTH_RATE_MAX_ATTEMPTS = 20
 SESSION_TTL_DAYS = 30
-APP_VERSION = "5.1.0"
-APP_BUILD = 20
+APP_VERSION = "5.2.0"
+APP_BUILD = 21
 GITHUB_RELEASE_API = "https://api.github.com/repos/rokan27/aurafit/releases/latest"
 
 ROLE_HIERARCHY = {
@@ -428,10 +491,7 @@ def register() -> Any:
             return jsonify({"error": "An account with this email already exists"}), 409
 
         admin_email = os.environ.get("AURAFIT_ADMIN_EMAIL", "").strip().lower()
-        has_admin = conn.execute(
-            "SELECT COUNT(*) AS c FROM users WHERE (is_admin = 1 OR role = 'super_admin') AND is_guest = 0"
-        ).fetchone()["c"] > 0
-        is_admin = 1 if ((admin_email and email == admin_email) or (not admin_email and not has_admin)) else 0
+        is_admin = 1 if (admin_email and email == admin_email) else 0
         user_role = "super_admin" if is_admin else "user"
 
         cur = conn.execute(
@@ -591,11 +651,8 @@ def upgrade_guest() -> Any:
         ).fetchone()
         if clash:
             return jsonify({"error": "An account with this email already exists"}), 409
-        has_admin = conn.execute(
-            "SELECT COUNT(*) AS c FROM users WHERE is_admin = 1 AND is_guest = 0"
-        ).fetchone()["c"] > 0
         admin_email = os.environ.get("AURAFIT_ADMIN_EMAIL", "").strip().lower()
-        is_admin = 1 if ((admin_email and email == admin_email) or (not admin_email and not has_admin)) else 0
+        is_admin = 1 if (admin_email and email == admin_email) else 0
         user_role = "super_admin" if is_admin else "user"
         conn.execute(
             """
@@ -835,6 +892,8 @@ def disable_mfa() -> Any:
 def request_email_verification() -> Any:
     if g.user.get("is_guest"):
         return jsonify({"error": "Upgrade guest account first"}), 400
+    if not is_smtp_configured():
+        return jsonify({"ok": False, "error": "Email verification is unavailable right now because email delivery is not configured."}), 503
     raw_token = secrets.token_urlsafe(24)
     tok_hash = db.hash_token(raw_token)
     expires = (datetime.now(timezone.utc) + timedelta(hours=24)).replace(microsecond=0).isoformat()
@@ -844,10 +903,17 @@ def request_email_verification() -> Any:
             (tok_hash, g.user["user_id"], expires, db.utc_now_iso()),
         )
         conn.commit()
+    try:
+        send_transactional_email(
+            g.user["email"],
+            "FitNetics Email Verification Code",
+            f"Use this verification code within 24 hours to verify your FitNetics email address:\n\n{raw_token}\n\nIf you did not request this, you can ignore this email.",
+        )
+    except Exception:
+        return jsonify({"ok": False, "error": "Unable to deliver verification email right now."}), 503
     return jsonify({
         "ok": True,
-        "verification_token": raw_token,
-        "message": "Verification token generated cleanly. Confirm below to mark email verified.",
+        "message": "Verification instructions have been sent to your email address.",
     })
 
 
@@ -881,6 +947,11 @@ def request_password_reset() -> Any:
     email = ((request.get_json(silent=True) or {}).get("email") or "").strip().lower()
     if not email:
         return jsonify({"error": "Email address required"}), 400
+    if not is_smtp_configured():
+        return jsonify({
+            "ok": False,
+            "error": "Password reset is unavailable right now because email delivery is not configured.",
+        }), 503
     with db.get_conn() as conn:
         u = conn.execute("SELECT id, email, is_guest, account_status FROM users WHERE email = ?", (email,)).fetchone()
         if u and not u["is_guest"] and u["account_status"] == "active":
@@ -892,8 +963,15 @@ def request_password_reset() -> Any:
                 (tok_hash, u["id"], email, exp, db.utc_now_iso()),
             )
             conn.commit()
-            return jsonify({"ok": True, "reset_token": raw_tok, "message": "Password reset token issued (30-minute expiry)."})
-    return jsonify({"ok": True, "message": "If an active account exists for that email, reset instructions were generated."})
+            try:
+                send_transactional_email(
+                    email,
+                    "FitNetics Password Reset Code",
+                    f"Use this password reset code within 30 minutes:\n\n{raw_tok}\n\nIf you did not request a password reset, ignore this email.",
+                )
+            except Exception:
+                pass
+    return jsonify({"ok": True, "message": "If an active account exists for that email, password reset instructions have been sent."})
 
 
 @app.route("/api/auth/confirm-reset", methods=["POST"])
@@ -1169,7 +1247,7 @@ def profile_endpoint() -> Any:
             ),
         )
         if data.get("log_initial_weight"):
-            today_iso = date.today().isoformat()
+            today_iso = parse_iso_date(data.get("log_date") or data.get("client_date"))
             conn.execute(
                 """
                 INSERT INTO daily_metrics (user_id, log_date, water_ml, weight_kg, updated_at)
@@ -1222,14 +1300,29 @@ def settings_endpoint() -> Any:
 # -------------------------
 
 
-def parse_iso_date(raw: str | None) -> str:
-    """Validate YYYY-MM-DD or return today's ISO date."""
+def get_client_today_iso() -> str:
+    """Prefer the user's local calendar date from X-Client-Date header or query params over server UTC/system date."""
+    for candidate in (
+        request.headers.get("X-Client-Date"),
+        request.args.get("client_date"),
+        request.args.get("date"),
+    ):
+        if candidate:
+            try:
+                return date.fromisoformat(str(candidate).strip()[:10]).isoformat()
+            except ValueError:
+                pass
+    return date.today().isoformat()
+
+
+def parse_iso_date(raw: Any = None) -> str:
+    """Validate YYYY-MM-DD or return the client's local ISO date."""
     if raw:
         try:
-            return date.fromisoformat(raw).isoformat()
+            return date.fromisoformat(str(raw).strip()[:10]).isoformat()
         except ValueError:
             pass
-    return date.today().isoformat()
+    return get_client_today_iso()
 
 
 @app.route("/api/dashboard", methods=["GET"])
@@ -1352,6 +1445,7 @@ def dashboard() -> Any:
                 "avg_hr": int(w_day.get("avg_hr", 0)),
                 "sleep_hours": float(w_day.get("sleep_hours", 0)),
                 "weight_kg": m_day.get("weight_kg") or last_weight,
+                "has_weight_log": bool(m_day.get("weight_kg")),
                 "water_ml": int(m_day.get("water_ml", 0)),
             }
         )
@@ -2186,7 +2280,7 @@ def search_foods() -> Any:
                     **item,
                     "source": src_lbl,
                     "verification": item.get("verification", "verified_curated"),
-                    "verification_label": "Verified Curated",
+                    "verification_label": "Standard",
                     "verified": True,
                     "_rel": rel,
                 }
@@ -2417,24 +2511,25 @@ def delete_or_update_food_log(log_id: int) -> Any:
             (*updates.values(), log_id, user_id),
         )
         conn.commit()
-        updated = dict(conn.execute("SELECT * FROM food_logs WHERE id = ?", (log_id,)).fetchone())
+        updated = dict(conn.execute("SELECT * FROM food_logs WHERE id = ? AND user_id = ?", (log_id, user_id)).fetchone())
     return jsonify({"food_log": updated})
 
 
 @app.route("/api/food-logs/<int:log_id>/favorite", methods=["POST"])
 @require_auth
 def toggle_favorite_food(log_id: int) -> Any:
+    user_id = g.user["user_id"]
     with db.get_conn() as conn:
         row = conn.execute(
             "SELECT is_favorite FROM food_logs WHERE id = ? AND user_id = ?",
-            (log_id, g.user["user_id"]),
+            (log_id, user_id),
         ).fetchone()
         if not row:
             return jsonify({"error": "Log entry not found"}), 404
         next_val = 0 if row["is_favorite"] else 1
         conn.execute(
-            "UPDATE food_logs SET is_favorite = ?, updated_at = ? WHERE id = ?",
-            (next_val, db.utc_now_iso(), log_id),
+            "UPDATE food_logs SET is_favorite = ?, updated_at = ? WHERE id = ? AND user_id = ?",
+            (next_val, db.utc_now_iso(), log_id, user_id),
         )
         conn.commit()
     return jsonify({"is_favorite": bool(next_val)})
@@ -2444,7 +2539,7 @@ def toggle_favorite_food(log_id: int) -> Any:
 @require_auth
 def copy_yesterday_meals() -> Any:
     data = request.get_json(silent=True) or {}
-    target_date = parse_iso_date(data.get("date"))
+    target_date = parse_iso_date(data.get("log_date") or data.get("date"))
     prev_date = (date.fromisoformat(target_date) - timedelta(days=1)).isoformat()
     now_iso = db.utc_now_iso()
     user_id = g.user["user_id"]
@@ -2515,7 +2610,7 @@ def update_metrics() -> Any:
             """,
             (user_id, log_date, water_ml, weight_kg, mood, notes, now_iso),
         )
-        if data.get("weight_kg") is not None and log_date == date.today().isoformat():
+        if data.get("weight_kg") is not None and log_date == get_client_today_iso():
             conn.execute(
                 "UPDATE profiles SET weight_kg = ?, updated_at = ? WHERE user_id = ?",
                 (weight_kg, now_iso, user_id),
@@ -2876,7 +2971,7 @@ def generate_analytics_report() -> Any:
     data = request.get_json(silent=True) or {}
     period_days = max(3, min(30, int(data.get("period_days") or 7)))
     user_id = g.user["user_id"]
-    end_d = date.today()
+    end_d = date.fromisoformat(parse_iso_date(data.get("end_date") or data.get("log_date")))
     start_d = end_d - timedelta(days=period_days - 1)
 
     with db.get_conn() as conn:
@@ -3479,7 +3574,7 @@ def challenges_endpoint() -> Any:
             conn.commit()
             return jsonify({"id": cid, "invite_code": code}), 201
 
-        end_d = date.today()
+        end_d = date.fromisoformat(parse_iso_date(request.args.get("date")))
         start_7 = (end_d - timedelta(days=6)).isoformat()
         start_14 = (end_d - timedelta(days=13)).isoformat()
         end_iso = end_d.isoformat()
@@ -3582,6 +3677,7 @@ UNIT_WEIGHT_GRAMS = {
     "cup": 200.0,
     "cups": 200.0,
     "katori": 150.0,
+    "roti": 35.0,
     "glass": 250.0,
 }
 
@@ -3839,7 +3935,7 @@ def recipe_detail_endpoint(recipe_id: int) -> Any:
             ),
         )
         conn.commit()
-        updated = conn.execute("SELECT * FROM saved_recipes WHERE id = ?", (recipe_id,)).fetchone()
+        updated = conn.execute("SELECT * FROM saved_recipes WHERE id = ? AND user_id = ?", (recipe_id, user_id)).fetchone()
     return jsonify({"recipe": format_recipe_row(updated)})
 
 
@@ -4355,7 +4451,9 @@ def admin_reactivate_user(target_id: int) -> Any:
 @app.route("/api/admin/users/<int:target_id>/reset-password", methods=["POST"])
 @require_roles("admin", "super_admin")
 def admin_initiate_password_reset(target_id: int) -> Any:
-    """Issue a time-limited password reset token without accessing or exposing any password."""
+    """Issue a time-limited password reset token by email without exposing tokens or passwords."""
+    if not is_smtp_configured():
+        return jsonify({"error": "Password reset is unavailable because email delivery (SMTP) is not configured."}), 503
     with db.get_conn() as conn:
         u = conn.execute("SELECT id, email, is_guest FROM users WHERE id = ?", (target_id,)).fetchone()
         if not u or u["is_guest"]:
@@ -4368,12 +4466,21 @@ def admin_initiate_password_reset(target_id: int) -> Any:
             (tok_hash, target_id, u["email"], exp, db.utc_now_iso()),
         )
         conn.execute("DELETE FROM sessions WHERE user_id = ?", (target_id,))
+        try:
+            send_transactional_email(
+                u["email"],
+                "FitNetics Password Reset (Admin Initiated)",
+                f"An administrator initiated a password reset for your FitNetics account.\n\nUse this code within 30 minutes:\n\n{raw_tok}\n\nExisting sessions have been signed out.",
+            )
+        except Exception:
+            conn.rollback()
+            return jsonify({"error": "Unable to deliver reset email via SMTP right now."}), 503
         db.log_admin_audit(
             conn, g.user["user_id"], g.user["email"], g.user["role"],
             "initiate_password_reset", target_id, u["email"], {"expires_minutes": 30}, get_client_ip()
         )
         conn.commit()
-    return jsonify({"reset_token": raw_tok, "expires_at": exp, "message": "One-time reset token issued cleanly; existing sessions revoked."})
+    return jsonify({"ok": True, "expires_at": exp, "message": "Password reset instructions sent to user's email; existing sessions revoked."})
 
 
 @app.route("/api/admin/users/<int:target_id>/role", methods=["POST"])
