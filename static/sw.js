@@ -1,4 +1,4 @@
-const CACHE_NAME = "fitnetics-shell-v21";
+const CACHE_NAME = "fitnetics-shell-v22";
 
 self.addEventListener("install", () => {
   self.skipWaiting();

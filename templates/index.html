@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en" data-palette="sage" data-theme="light">
+<html lang="en" data-theme="light">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
@@ -13,11 +13,11 @@
     href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap"
     rel="stylesheet"
   />
-  <link rel="stylesheet" href="/static/css/style.css?v=21" />
+  <link rel="stylesheet" href="/static/css/style.css?v=22" />
   <script src="/static/vendor/chart.umd.min.js" defer></script>
-  <script src="/static/js/logos.js?v=21" defer></script>
-  <script src="/static/js/charts.js?v=21" defer></script>
-  <script src="/static/js/app.js?v=21" defer></script>
+  <script src="/static/js/logos.js?v=22" defer></script>
+  <script src="/static/js/charts.js?v=22" defer></script>
+  <script src="/static/js/app.js?v=22" defer></script>
 </head>
 <body>
   <!-- AUTH VIEW -->
@@ -148,6 +148,11 @@
           <span class="user-avatar sm-avatar" id="topbar-user-avatar">U</span>
         </button>
       </header>
+
+      <!-- Offline status strip -->
+      <div id="offline-banner" class="offline-banner hidden" role="status">
+        Offline — changes are saved on this device when available.
+      </div>
 
       <!-- System Banners (shown only when active) -->
       <div id="maintenance-banner" class="excess-alerts-box hidden">
@@ -995,7 +1000,7 @@
   <!-- ADD FOOD BOTTOM SHEET -->
   <div id="add-food-sheet" class="modal-backdrop bottom-sheet-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="add-food-sheet-title">
     <div class="modal-card bottom-sheet-card">
-      <div class="sheet-handle" aria-hidden="true"></div>
+      <div id="sheet-drag-handle" class="sheet-handle-zone"><div class="sheet-handle" aria-hidden="true"></div></div>
       <div class="card-head">
         <div class="sheet-title-row">
           <h3 id="add-food-sheet-title">Add Food</h3>

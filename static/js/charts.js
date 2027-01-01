@@ -5,17 +5,16 @@ const AuraCharts = (() => {
 
   function getPalette() {
     const cs = getComputedStyle(document.documentElement);
-    const dark = document.documentElement.getAttribute("data-theme") === "dark" ||
-      document.documentElement.getAttribute("data-palette") === "oled";
+    const dark = document.documentElement.getAttribute("data-theme") === "dark";
     return {
-      text: cs.getPropertyValue("--text").trim() || (dark ? "#e5e7eb" : "#15211a"),
-      muted: cs.getPropertyValue("--muted").trim() || (dark ? "#9ca3af" : "#5c6b61"),
-      grid: dark ? "rgba(255,255,255,0.08)" : "rgba(0,0,0,0.06)",
-      accent: cs.getPropertyValue("--accent").trim() || (dark ? "#52b788" : "#1b3b2b"),
-      indigo: "#6366f1",
-      amber: "#d97706",
-      rose: "#db2777",
-      track: cs.getPropertyValue("--surface-alt").trim() || (dark ? "#1f242d" : "#e5ece6"),
+      text: cs.getPropertyValue("--text").trim() || (dark ? "#EEF2F0" : "#111816"),
+      muted: cs.getPropertyValue("--muted").trim() || (dark ? "#9AA8A1" : "#4B5A53"),
+      grid: dark ? "rgba(238,242,240,0.08)" : "rgba(17,24,22,0.07)",
+      accent: cs.getPropertyValue("--accent").trim() || (dark ? "#2ED3A2" : "#0D7A5F"),
+      indigo: dark ? "#60A5FA" : "#2563EB",
+      amber: dark ? "#F59E0B" : "#B45309",
+      rose: dark ? "#A78BFA" : "#6D28D9",
+      track: cs.getPropertyValue("--surface-alt").trim() || (dark ? "#1E2522" : "#EFF2F0"),
     };
   }
 
